@@ -1,0 +1,12 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index d0af470ebf46490d35a130436b67f287c46bdb0f..bbbe847db911c7bd1a1223b2029bd8e526ddd355 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -98,6 +98,7 @@ function parseRawArgs(args = [], opts = {}) {
+ 	const out = { _: [] };
+ 	out._ = parsed.positionals;
+ 	for (const [key, value] of Object.entries(parsed.values)) {
++		if (key === "_") continue;
+ 		let coerced = value;
+ 		if (getType(key) === "boolean" && typeof value === "string") coerced = value !== "false";
+ 		else if (isStringType(key) && typeof value === "boolean") coerced = "";

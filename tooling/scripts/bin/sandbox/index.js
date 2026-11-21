@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-import { parseArgs } from 'node:util';
-
-import { chalk, echo } from 'zx';
+import { defineCommand, runMain } from 'citty';
 
 import { runAct } from './act.js';
 import {
@@ -11,122 +9,153 @@ import {
     stopSandbox,
 } from './sandbox.js';
 
-const USAGE = `Usage: pnpm sandbox <command> [options]
-
-Commands:
-  start     Start the sandbox (Dokploy server instance; builds the runner image)
-            Options:
-              --dokploy-port <N>       Dokploy web/API port on host (default: 3000)
-              --registry-ui-port <N>   Docker registry UI port on host (default: 5001)
-              --clean                  Reset Dokploy instance state before start
-
-  stop      Stop the sandbox
-            Options:
-              --rm                     Remove containers and network (volumes kept)
-
-  run-act   Run a GitHub Actions workflow in an ephemeral runner container against Dokploy
-            Options:
-              [<workflow>]             Workflow name without .yml (omit to choose interactively)
-              --ref <branch>           Branch name to simulate (e.g. staging)
-              --event <name>           GitHub event (default: workflow_dispatch)
-              --disable-actions-cache  Don't start the cache server (actions/cache steps become no-ops)
-              --env-from <path>        Load extra env vars from file (repeatable)
-              --secrets-from <path>    Load extra secrets from file (repeatable)
-              --secrets-from-apps-env  Load secrets from apps/*/.env
-              --env KEY=VALUE          Set individual env var (repeatable)
-              --secret KEY=VALUE       Set individual secret (repeatable)`;
-
-function parseFlags(args, options, { positionals = false } = {}) {
-    try {
-        return parseArgs({ args, options, allowPositionals: positionals });
-    } catch (err) {
-        throw new Error(`${err.message}\n${USAGE}`);
-    }
-}
-
 function parsePort(value, fallback, label) {
     if (!value) return fallback;
     const port = Number(value);
-    if (!Number.isInteger(port) || port < 1 || port > 65535)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
         throw new Error(`Invalid ${label} "${value}" (expected 1-65535)`);
+    }
     return port;
 }
 
-const commands = {
-    async start(args) {
-        const { values } = parseFlags(args, {
-            'dokploy-port': { type: 'string' },
-            'registry-ui-port': { type: 'string' },
-            clean: { type: 'boolean' },
-        });
+const startCmd = defineCommand({
+    meta: {
+        name: 'start',
+        description:
+            'Start the sandbox (Dokploy server instance; builds the runner image)',
+    },
+    args: {
+        'dokploy-port': {
+            type: 'string',
+            description: 'Dokploy web/API port on host',
+            default: String(DEFAULT_DOKPLOY_PORT),
+        },
+        'registry-ui-port': {
+            type: 'string',
+            description: 'Docker registry UI port on host',
+            default: String(DEFAULT_REGISTRY_UI_PORT),
+        },
+        clean: {
+            type: 'boolean',
+            description: 'Reset Dokploy instance state before start',
+        },
+    },
+    async run({ args }) {
         const dokployPort = parsePort(
-            values['dokploy-port'] ?? process.env.DOKPLOY_PORT,
+            args['dokploy-port'] ?? process.env.DOKPLOY_PORT,
             DEFAULT_DOKPLOY_PORT,
             'Dokploy port',
         );
         const registryUiPort = parsePort(
-            values['registry-ui-port'] ?? process.env.REGISTRY_UI_PORT,
+            args['registry-ui-port'] ?? process.env.REGISTRY_UI_PORT,
             DEFAULT_REGISTRY_UI_PORT,
             'registry UI port',
         );
-        if (dokployPort === registryUiPort)
+        if (dokployPort === registryUiPort) {
             throw new Error(
                 `Dokploy port and registry UI port are both ${dokployPort}; they must differ`,
             );
+        }
         await startSandbox({
             port: dokployPort,
             registryUiPort,
-            clean: values.clean,
+            clean: args.clean,
         });
     },
-
-    async stop(args) {
-        const { values } = parseFlags(args, { rm: { type: 'boolean' } });
-        await stopSandbox({ rm: values.rm });
-    },
-
-    async 'run-act'(args) {
-        const { values, positionals } = parseFlags(
-            args,
-            {
-                ref: { type: 'string' },
-                event: { type: 'string' },
-                'disable-actions-cache': { type: 'boolean' },
-                'env-from': { type: 'string', multiple: true },
-                'secrets-from': { type: 'string', multiple: true },
-                'secrets-from-apps-env': { type: 'boolean' },
-                env: { type: 'string', multiple: true },
-                secret: { type: 'string', multiple: true },
-            },
-            { positionals: true },
-        );
-        if (positionals.length > 1)
-            throw new Error(
-                `Unexpected argument "${positionals[1]}"\n${USAGE}`,
-            );
-        await runAct(positionals[0], {
-            ref: values.ref,
-            event: values.event,
-            disableActionsCache: values['disable-actions-cache'],
-            envFiles: values['env-from'],
-            secretsFiles: values['secrets-from'],
-            appsEnv: values['secrets-from-apps-env'],
-            env: values.env,
-            secrets: values.secret,
-        });
-    },
-};
-
-async function main() {
-    const [command, ...args] = process.argv.slice(2);
-    if (!command || !Object.hasOwn(commands, command))
-        throw new Error(
-            `${command ? `Unknown command "${command}"` : 'Missing command'}\n${USAGE}`,
-        );
-    await commands[command](args);
-}
-
-main().catch((err) => {
-    echo(chalk.red(err?.message ?? String(err)));
-    process.exit(1);
 });
+
+const stopCmd = defineCommand({
+    meta: {
+        name: 'stop',
+        description: 'Stop the sandbox',
+    },
+    args: {
+        rm: {
+            type: 'boolean',
+            description: 'Remove containers and network (volumes kept)',
+        },
+    },
+    async run({ args }) {
+        await stopSandbox({ rm: args.rm });
+    },
+});
+
+const runActCmd = defineCommand({
+    meta: {
+        name: 'run-act',
+        description:
+            'Run a GitHub Actions workflow in an ephemeral runner container against Dokploy',
+    },
+    args: {
+        workflow: {
+            type: 'positional',
+            description:
+                'Workflow name without .yml (omit to choose interactively)',
+            required: false,
+        },
+        ref: {
+            type: 'string',
+            description: 'Branch name to simulate (e.g. staging)',
+        },
+        event: {
+            type: 'string',
+            description: 'GitHub event',
+            default: 'workflow_dispatch',
+        },
+        'disable-actions-cache': {
+            type: 'boolean',
+            description:
+                "Don't start the cache server (actions/cache steps become no-ops)",
+        },
+        'env-from': {
+            type: 'string',
+            description: 'Load extra env vars from file (repeatable)',
+            multiple: true,
+        },
+        'secrets-from': {
+            type: 'string',
+            description: 'Load extra secrets from file (repeatable)',
+            multiple: true,
+        },
+        'secrets-from-apps-env': {
+            type: 'boolean',
+            description: 'Load secrets from apps/*/.env',
+        },
+        env: {
+            type: 'string',
+            description: 'Set individual env var (repeatable)',
+            multiple: true,
+        },
+        secret: {
+            type: 'string',
+            description: 'Set individual secret (repeatable)',
+            multiple: true,
+        },
+    },
+    async run({ args }) {
+        await runAct(args.workflow, {
+            ref: args.ref,
+            event: args.event,
+            disableActionsCache: args['disable-actions-cache'],
+            envFiles: args['env-from'],
+            secretsFiles: args['secrets-from'],
+            appsEnv: args['secrets-from-apps-env'],
+            env: args.env,
+            secrets: args.secret,
+        });
+    },
+});
+
+const main = defineCommand({
+    meta: {
+        name: 'sandbox',
+        description: 'Manage the local Dokploy sandbox environment',
+    },
+    subCommands: {
+        start: startCmd,
+        stop: stopCmd,
+        'run-act': runActCmd,
+    },
+});
+
+runMain(main);

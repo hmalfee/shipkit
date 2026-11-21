@@ -64,6 +64,9 @@ catalogs:
       specifier: ^4.1.13
       version: 4.4.3
 
+patchedDependencies:
+  citty@0.2.2: 05b4a476f1bf95bebf4f13b5a6534848213d223610c6b226ba2dc7e443e410fb
+
 importers:
 
   .:
@@ -659,6 +662,9 @@ importers:
       '@clack/prompts':
         specifier: ^1.7.0
         version: 1.7.0
+      citty:
+        specifier: ^0.2.2
+        version: 0.2.2(patch_hash=05b4a476f1bf95bebf4f13b5a6534848213d223610c6b226ba2dc7e443e410fb)
       micromatch:
         specifier: ^4.0.8
         version: 4.0.8
@@ -10571,7 +10577,7 @@ snapshots:
     dependencies:
       readdirp: 5.1.1
 
-  citty@0.2.2: {}
+  citty@0.2.2(patch_hash=05b4a476f1bf95bebf4f13b5a6534848213d223610c6b226ba2dc7e443e410fb): {}
 
   cjs-module-lexer@2.2.0: {}
 
@@ -12286,7 +12292,7 @@ snapshots:
 
   nypm@0.6.6:
     dependencies:
-      citty: 0.2.2
+      citty: 0.2.2(patch_hash=05b4a476f1bf95bebf4f13b5a6534848213d223610c6b226ba2dc7e443e410fb)
       pathe: 2.0.3
       tinyexec: 1.2.4
 

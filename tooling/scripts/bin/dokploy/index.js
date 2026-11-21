@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chalk, echo, fs, minimist } from 'zx';
+import { defineCommand, runMain } from 'citty';
 
 import { deploy } from './deploy.js';
 import { ensureApps } from './ensure-apps.js';
@@ -7,115 +7,179 @@ import { ensureDb } from './ensure-db.js';
 import { ensureProject } from './ensure-project.js';
 import { stopProject } from './stop-project.js';
 
-const argv = minimist(process.argv.slice(2), {
-    string: [
-        'project',
-        'projectDir',
-        'appsDir',
-        'baseDomain',
-        'appId',
-        'image',
-        'envFile',
-    ],
-    boolean: ['postgres', 'redis', 'mongodb', 'staging'],
-    alias: {
-        baseDomain: 'base-domain',
-        appId: 'app-id',
-        envFile: 'env-file',
-        appsDir: 'apps-dir',
-        projectDir: 'project-dir',
+function isStaging(stagingFlag) {
+    return Boolean(stagingFlag || process.env.GITHUB_REF_NAME === 'staging');
+}
+
+const ensureProjectCmd = defineCommand({
+    meta: {
+        name: 'ensure-project',
+        description: 'Create or verify the Dokploy project',
+    },
+    args: {
+        'project-dir': {
+            type: 'string',
+            description: 'Path to project directory',
+        },
+        staging: {
+            type: 'boolean',
+            description: 'Target staging environment',
+        },
+    },
+    async run({ args }) {
+        await ensureProject({
+            projectDir: args['project-dir'],
+            staging: isStaging(args.staging),
+        });
     },
 });
 
-const staging = argv.staging || process.env.GITHUB_REF_NAME === 'staging';
-
-const USAGE = {
-    'ensure-project':
-        'dokploy ensure-project [--project-dir <path>] [--staging]',
-    'ensure-db':
-        'dokploy ensure-db --project <id> [--postgres] [--redis] [--mongodb] [--staging]',
-    'ensure-apps':
-        'dokploy ensure-apps --project <id> [--base-domain <domain>] [--apps-dir <path>] [--staging]',
-    deploy: 'dokploy deploy --app-id <id> --image <full-image-ref> --env-file <path>',
-    'stop-project': 'dokploy stop-project --project <id> [--staging]',
-};
-
-function usageExit(message) {
-    echo(chalk.red(`Usage: ${message}`));
-    process.exit(1);
-}
-
-const command = argv._[0];
-if (!USAGE[command]) {
-    usageExit(`dokploy <${Object.keys(USAGE).join('|')}>`);
-}
-
-async function run() {
-    switch (command) {
-        case 'ensure-project': {
-            await ensureProject({ projectDir: argv.projectDir, staging });
-            break;
-        }
-        case 'ensure-db': {
-            const dbs = {
-                postgres: argv.postgres,
-                redis: argv.redis,
-                mongodb: argv.mongodb,
-            };
-            if (!argv.project || !Object.values(dbs).some(Boolean)) {
-                usageExit(USAGE[command]);
-            }
-            await ensureDb({
-                projectId: argv.project,
-                dbs,
-                staging,
-            });
-            break;
-        }
-        case 'ensure-apps': {
-            if (!argv.project) usageExit(USAGE[command]);
-            // A bare `--base-domain` parses as '', so normalize to undefined.
-            const baseDomain = argv.baseDomain || undefined;
-            if (baseDomain && /^https?:\/\//i.test(baseDomain)) {
-                echo(
-                    chalk.red(
-                        `--base-domain must be a plain domain, not a URL (got: ${baseDomain})`,
-                    ),
-                );
-                process.exit(1);
-            }
-            await ensureApps({
-                projectId: argv.project,
-                appsDir: argv.appsDir,
-                baseDomain,
-                staging,
-            });
-            break;
-        }
-        case 'deploy': {
-            if (!argv.appId || !argv.image || !argv.envFile) {
-                usageExit(USAGE[command]);
-            }
-            await deploy({
-                appId: argv.appId,
-                image: argv.image,
-                envFile: argv.envFile,
-                staging,
-            });
-            break;
-        }
-        case 'stop-project': {
-            if (!argv.project) usageExit(USAGE[command]);
-            await stopProject({
-                projectId: argv.project,
-                staging,
-            });
-            break;
-        }
-    }
-}
-
-run().catch((err) => {
-    echo(chalk.red(err.stack || err));
-    process.exit(1);
+const ensureDbCmd = defineCommand({
+    meta: {
+        name: 'ensure-db',
+        description:
+            'Ensure required databases (Postgres, Redis, MongoDB) exist',
+    },
+    args: {
+        project: {
+            type: 'string',
+            description: 'Dokploy project ID (required)',
+            required: true,
+        },
+        postgres: {
+            type: 'boolean',
+            description: 'Ensure Postgres instance',
+        },
+        redis: {
+            type: 'boolean',
+            description: 'Ensure Redis instance',
+        },
+        mongodb: {
+            type: 'boolean',
+            description: 'Ensure MongoDB instance',
+        },
+        staging: {
+            type: 'boolean',
+            description: 'Target staging environment',
+        },
+    },
+    async run({ args }) {
+        await ensureDb({
+            projectId: args.project,
+            postgres: args.postgres,
+            redis: args.redis,
+            mongodb: args.mongodb,
+            staging: isStaging(args.staging),
+        });
+    },
 });
+
+const ensureAppsCmd = defineCommand({
+    meta: {
+        name: 'ensure-apps',
+        description: 'Ensure applications exist and are configured',
+    },
+    args: {
+        project: {
+            type: 'string',
+            description: 'Dokploy project ID (required)',
+            required: true,
+        },
+        'base-domain': {
+            type: 'string',
+            description: 'Base domain for applications',
+        },
+        'apps-dir': {
+            type: 'string',
+            description: 'Path to apps directory',
+        },
+        staging: {
+            type: 'boolean',
+            description: 'Target staging environment',
+        },
+    },
+    async run({ args }) {
+        await ensureApps({
+            projectId: args.project,
+            baseDomain: args['base-domain'],
+            appsDir: args['apps-dir'],
+            staging: isStaging(args.staging),
+        });
+    },
+});
+
+const deployCmd = defineCommand({
+    meta: {
+        name: 'deploy',
+        description: 'Deploy an application image',
+    },
+    args: {
+        'app-id': {
+            type: 'string',
+            description: 'Dokploy application ID (required)',
+            required: true,
+        },
+        image: {
+            type: 'string',
+            description: 'Full Docker image reference (required)',
+            required: true,
+        },
+        'env-file': {
+            type: 'string',
+            description: 'Path to env file (required)',
+            required: true,
+        },
+        staging: {
+            type: 'boolean',
+            description: 'Target staging environment',
+        },
+    },
+    async run({ args }) {
+        await deploy({
+            appId: args['app-id'],
+            image: args.image,
+            envFile: args['env-file'],
+            staging: isStaging(args.staging),
+        });
+    },
+});
+
+const stopProjectCmd = defineCommand({
+    meta: {
+        name: 'stop-project',
+        description: 'Stop all services in a Dokploy project',
+    },
+    args: {
+        project: {
+            type: 'string',
+            description: 'Dokploy project ID (required)',
+            required: true,
+        },
+        staging: {
+            type: 'boolean',
+            description: 'Target staging environment',
+        },
+    },
+    async run({ args }) {
+        await stopProject({
+            projectId: args.project,
+            staging: isStaging(args.staging),
+        });
+    },
+});
+
+const main = defineCommand({
+    meta: {
+        name: 'dokploy',
+        description: 'Manage Dokploy infrastructure and deployments',
+    },
+    subCommands: {
+        'ensure-project': ensureProjectCmd,
+        'ensure-db': ensureDbCmd,
+        'ensure-apps': ensureAppsCmd,
+        deploy: deployCmd,
+        'stop-project': stopProjectCmd,
+    },
+});
+
+runMain(main);
