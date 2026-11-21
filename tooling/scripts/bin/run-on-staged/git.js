@@ -63,6 +63,18 @@ export async function hideUnstagedChanges(repoRoot) {
         return { hadChanges: false, restored: false };
     }
 
+    // The stash below hides unstaged .gitignore edits too, which can make
+    // ignored files (e.g. generated code) reappear as untracked for the tasks.
+    // Remember them now so a failed run can explain it on restore.
+    const unstagedOut = (await git(repoRoot)`diff --name-only`.quiet()).stdout;
+    const hiddenIgnoreFiles = [
+        ...new Set(
+            [...unstagedOut.split('\n'), ...untrackedOut.split('\n')].filter(
+                (file) => file === '.gitignore' || file.endsWith('/.gitignore'),
+            ),
+        ),
+    ];
+
     const includeUntracked = hasUntracked ? ['--include-untracked'] : [];
     await git(
         repoRoot,
@@ -70,9 +82,13 @@ export async function hideUnstagedChanges(repoRoot) {
         .nothrow()
         .quiet();
 
-    echo(chalk.dim('(if process is killed: git stash pop --index)\n'));
+    echo(
+        chalk.dim(
+            '(if process is killed: git reset --hard HEAD && git stash pop --index)\n',
+        ),
+    );
 
-    return { hadChanges: true, restored: false, repoRoot };
+    return { hadChanges: true, restored: false, repoRoot, hiddenIgnoreFiles };
 }
 
 export async function restoreUnstagedChanges(state) {
@@ -93,6 +109,20 @@ export async function restoreUnstagedChanges(state) {
         echo(
             chalk.yellow(
                 'Warning: stash pop had conflicts. Your changes are preserved in the stash — run `git stash show` to inspect.',
+            ),
+        );
+    }
+
+    if (state.hiddenIgnoreFiles?.length) {
+        const files = state.hiddenIgnoreFiles;
+        echo(
+            chalk.yellow(
+                `\nWarning: your working tree has unstaged changes in ${files.join(', ')}.\n` +
+                    'The tasks run on a clean tree with only staged changes, so those edits were\n' +
+                    'stashed. Files they ignore (e.g. generated code) come back as untracked in\n' +
+                    'that tree, so the tasks will run on them too. If the edit belongs in this\n' +
+                    'commit, stage it:\n' +
+                    `    git add ${files.join(' ')}`,
             ),
         );
     }
@@ -162,7 +192,7 @@ function restoreSync(state) {
             }
         }
     } catch {
-        // ponytail: best-effort restore on crash — stash is still in reflog if this fails
+        // Stash is still in reflog if this fails
     }
 }
 
