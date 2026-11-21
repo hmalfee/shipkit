@@ -11,15 +11,21 @@ export async function ensureProject({ projectDir = '.', staging = false }) {
         const pkgPath = path.resolve(projectDir, 'package.json');
         const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8'));
         if (!pkg.name) {
-            throw new Error(
-                `package.json in ${projectDir} is missing "name" property.`,
+            echo(
+                chalk.red(
+                    `package.json in ${projectDir} is missing "name" property.`,
+                ),
             );
+            process.exit(1);
         }
         name = pkg.name;
     } catch (err) {
-        throw new Error(
-            `Could not determine project name from ${projectDir}: ${err.message}`,
+        echo(
+            chalk.red(
+                `Could not determine project name from ${projectDir}: ${err.message}`,
+            ),
         );
+        process.exit(1);
     }
 
     const projects = await dp.project.All();
@@ -38,7 +44,8 @@ export async function ensureProject({ projectDir = '.', staging = false }) {
         project = updatedProjects.find((p) => p.name === name);
 
         if (!project) {
-            throw new Error(`Failed to find newly created project: ${name}`);
+            echo(chalk.red(`Failed to find newly created project: ${name}`));
+            process.exit(1);
         }
 
         echo(
@@ -81,7 +88,8 @@ async function ensureEnvironment(projectId, staging) {
         });
         env = updated.find((e) => e.name === 'staging');
         if (!env?.environmentId) {
-            throw new Error('Failed to find newly created staging environment');
+            echo(chalk.red('Failed to find newly created staging environment'));
+            process.exit(1);
         }
         echo(
             chalk.green(

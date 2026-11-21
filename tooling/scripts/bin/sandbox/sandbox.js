@@ -239,10 +239,14 @@ async function readSshKey() {
 /** For run-act: the key must already exist and match the container. */
 export async function loadSshKey() {
     const key = await readSshKey();
-    if (!key)
-        throw new Error(
-            `No sandbox SSH key at ${CI_SSH_KEY_FILE}.\nRecreate the sandbox: \`pnpm sandbox stop\` then \`pnpm sandbox start\`.`,
+    if (!key) {
+        echo(
+            chalk.red(
+                `No sandbox SSH key at ${CI_SSH_KEY_FILE}.\nRecreate the sandbox: \`pnpm sandbox stop\` then \`pnpm sandbox start\`.`,
+            ),
         );
+        process.exit(1);
+    }
     return key;
 }
 
@@ -254,10 +258,14 @@ async function containerRunning(name) {
 }
 
 export async function assertSandboxRunning() {
-    if (!(await containerRunning(DOKPLOY_CONTAINER)))
-        throw new Error(
-            `Dokploy server instance ("${DOKPLOY_CONTAINER}") is not running.\nStart the sandbox with \`pnpm sandbox start\`.`,
+    if (!(await containerRunning(DOKPLOY_CONTAINER))) {
+        echo(
+            chalk.red(
+                `Dokploy server instance ("${DOKPLOY_CONTAINER}") is not running.\nStart the sandbox with \`pnpm sandbox start\`.`,
+            ),
         );
+        process.exit(1);
+    }
 }
 
 /** Where Dokploy is published on the host. */
@@ -274,18 +282,25 @@ async function waitForDokploy(url) {
     const title = 'Waiting for Dokploy to be ready...';
     if (process.env.CI) echo(chalk.blue(title));
     const deadline = Date.now() + 20 * 60_000;
+    let ready = false;
     await spinner(chalk.blue(title), async () => {
         while (Date.now() < deadline) {
             try {
                 const res = await fetch(url, {
                     signal: AbortSignal.timeout(3000),
                 });
-                if (res.status < 500) return;
+                if (res.status < 500) {
+                    ready = true;
+                    return;
+                }
             } catch {}
             await sleep(2000);
         }
-        throw new Error('Timed out waiting for Dokploy');
     });
+    if (!ready) {
+        echo(chalk.red('Timed out waiting for Dokploy'));
+        process.exit(1);
+    }
     echo(chalk.green(`✓ Dokploy is ready at ${url}`));
 }
 
@@ -324,10 +339,14 @@ export async function getOrCreateApiKey(url) {
     };
     await post('sign-up/email', { ...credentials, name: 'Admin' }); // fails once admin exists; that's OK
     const signinRes = await post('sign-in/email', credentials);
-    if (!signinRes.ok)
-        throw new Error(
-            `Dokploy admin sign-in failed (HTTP ${signinRes.status})\nReset it: \`pnpm sandbox stop\`, then \`pnpm sandbox start --clean\`.`,
+    if (!signinRes.ok) {
+        echo(
+            chalk.red(
+                `Dokploy admin sign-in failed (HTTP ${signinRes.status})\nReset it: \`pnpm sandbox stop\`, then \`pnpm sandbox start --clean\`.`,
+            ),
         );
+        process.exit(1);
+    }
     // getSetCookie() returns all Set-Cookie headers as an array; keep only name=value.
     const cookie = signinRes.headers
         .getSetCookie()
@@ -336,8 +355,10 @@ export async function getOrCreateApiKey(url) {
     const data = await fetch(`${url}/api/auth/get-session`, {
         headers: { Cookie: cookie, Origin: url },
     }).then((r) => r.json());
-    if (!data?.user || !data?.session)
-        throw new Error('Could not read the Dokploy admin session.');
+    if (!data?.user || !data?.session) {
+        echo(chalk.red('Could not read the Dokploy admin session.'));
+        process.exit(1);
+    }
     // Bootstrap: no API key yet, authenticate with session cookie.
     process.env.DOKPLOY_COOKIE = cookie;
     const keyData = await dp.user.CreateApiKey({
@@ -362,10 +383,14 @@ export async function getOrCreateApiKey(url) {
 // public commands
 // ---------------------------------------------------------------------------
 export async function startSandbox({ port, registryUiPort, clean }) {
-    if (await containerRunning(DOKPLOY_CONTAINER))
-        throw new Error(
-            'Sandbox is already running.\nUse `pnpm sandbox stop` to stop it first.',
+    if (await containerRunning(DOKPLOY_CONTAINER)) {
+        echo(
+            chalk.red(
+                'Sandbox is already running.\nUse `pnpm sandbox stop` to stop it first.',
+            ),
         );
+        process.exit(1);
+    }
     const dokployUrl = `http://localhost:${port}`;
     // True if the Dokploy data volume exists (i.e. Dokploy was installed before).
     const hadData = (
@@ -534,9 +559,12 @@ export async function startSandbox({ port, registryUiPort, clean }) {
             echo(chalk.cyan(`  Admin pass  → ${DOKPLOY_ADMIN_PASSWORD}`));
         });
     } catch (err) {
-        throw new Error(
-            `${err?.message ?? String(err)}\nInstance left running. Inspect with \`docker logs ${DOKPLOY_CONTAINER}\`, or run \`pnpm sandbox stop\` to clean up.`,
+        echo(
+            chalk.red(
+                `${err?.message ?? String(err)}\nInstance left running. Inspect with \`docker logs ${DOKPLOY_CONTAINER}\`, or run \`pnpm sandbox stop\` to clean up.`,
+            ),
         );
+        process.exit(1);
     }
     echo(
         chalk.cyan(

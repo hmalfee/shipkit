@@ -24,13 +24,17 @@ async function waitUntilRunning(
             return record;
         }
         if (record.applicationStatus === 'error') {
-            throw new Error(`${label} entered error state`);
+            echo(chalk.red(`${label} entered error state`));
+            process.exit(1);
         }
         await new Promise((r) => setTimeout(r, interval));
     }
-    throw new Error(
-        `Timed out (${timeout / 1000}s) waiting for ${label} to be running`,
+    echo(
+        chalk.red(
+            `Timed out (${timeout / 1000}s) waiting for ${label} to be running`,
+        ),
     );
+    process.exit(1);
 }
 
 // Everything that differs between Postgres / Redis / MongoDB lives here;

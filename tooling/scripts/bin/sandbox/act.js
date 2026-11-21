@@ -47,18 +47,23 @@ function parseAssignment(flag, raw) {
     const eq = raw.indexOf('=');
     const key = eq === -1 ? raw : raw.slice(0, eq);
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-        throw new Error(`--${flag} "${raw}": expected KEY=VALUE`);
+        echo(chalk.red(`--${flag} "${raw}": expected KEY=VALUE`));
+        process.exit(1);
     }
     if (eq !== -1) return [key, raw.slice(eq + 1)];
     if (!(key in process.env)) {
-        throw new Error(`--${flag} ${key}: not set in your environment`);
+        echo(chalk.red(`--${flag} ${key}: not set in your environment`));
+        process.exit(1);
     }
     return [key, process.env[key]];
 }
 
 async function readEnvFile(file, { required = false } = {}) {
     if (!fs.existsSync(file)) {
-        if (required) throw new Error(`File not found: ${file}`);
+        if (required) {
+            echo(chalk.red(`File not found: ${file}`));
+            process.exit(1);
+        }
         return {};
     }
     echo(chalk.gray(`  · loaded ${file}`));
@@ -110,10 +115,15 @@ export async function runAct(
     const root = (
         await $`git rev-parse --show-toplevel`.nothrow().quiet()
     ).stdout.trim();
-    if (!root) throw new Error('Not inside a git repository.');
+    if (!root) {
+        echo(chalk.red('Not inside a git repository.'));
+        process.exit(1);
+    }
     for (const cmd of ['tar', 'docker']) {
-        if (!(await which(cmd, { nothrow: true })))
-            throw new Error(`\`${cmd}\` is not installed or not in PATH.`);
+        if (!(await which(cmd, { nothrow: true }))) {
+            echo(chalk.red(`\`${cmd}\` is not installed or not in PATH.`));
+            process.exit(1);
+        }
     }
     await assertSandboxRunning();
 
@@ -125,8 +135,10 @@ export async function runAct(
               .filter((f) => /\.ya?ml$/.test(f))
               .sort()
         : [];
-    if (!files.length)
-        throw new Error(`No workflows found in ${WORKFLOWS_DIR}/`);
+    if (!files.length) {
+        echo(chalk.red(`No workflows found in ${WORKFLOWS_DIR}/`));
+        process.exit(1);
+    }
     const names = files.map((f) => f.replace(/\.ya?ml$/, ''));
 
     let name = requestedName;
@@ -143,10 +155,14 @@ export async function runAct(
         name = selected;
     }
     const workflowFile = files[names.indexOf(name)];
-    if (!workflowFile)
-        throw new Error(
-            `No workflow "${name}" in ${WORKFLOWS_DIR}/\nAvailable: ${names.join(', ')}`,
+    if (!workflowFile) {
+        echo(
+            chalk.red(
+                `No workflow "${name}" in ${WORKFLOWS_DIR}/\nAvailable: ${names.join(', ')}`,
+            ),
         );
+        process.exit(1);
+    }
 
     // --- env + secrets ------------------------------------------------------
     // Read from the real root: `.env` and `.secrets` are gitignored, so they
@@ -282,9 +298,13 @@ exec act "$@"
         -e REF=${ref ?? ''} \
         ${RUNNER_IMAGE} bash -c ${script} runner ${actArgs}`;
 
-    if (result.exitCode !== 0)
-        throw new Error(
-            `${name} failed (act exited with code ${result.exitCode})`,
+    if (result.exitCode !== 0) {
+        echo(
+            chalk.red(
+                `${name} failed (act exited with code ${result.exitCode})`,
+            ),
         );
+        process.exit(result.exitCode || 1);
+    }
     echo(chalk.green(`✓ ${name} finished`));
 }

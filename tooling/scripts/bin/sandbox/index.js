@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { defineCommand, runMain } from 'citty';
+import { chalk, echo } from 'zx';
 
 import { runAct } from './act.js';
 import {
@@ -13,7 +14,8 @@ function parsePort(value, fallback, label) {
     if (!value) return fallback;
     const port = Number(value);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error(`Invalid ${label} "${value}" (expected 1-65535)`);
+        echo(chalk.red(`Invalid ${label} "${value}" (expected 1-65535)`));
+        process.exit(1);
     }
     return port;
 }
@@ -52,9 +54,12 @@ const startCmd = defineCommand({
             'registry UI port',
         );
         if (dokployPort === registryUiPort) {
-            throw new Error(
-                `Dokploy port and registry UI port are both ${dokployPort}; they must differ`,
+            echo(
+                chalk.red(
+                    `Dokploy port and registry UI port are both ${dokployPort}; they must differ`,
+                ),
             );
+            process.exit(1);
         }
         await startSandbox({
             port: dokployPort,

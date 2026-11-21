@@ -146,7 +146,8 @@ async function ensureGeneratedDomain({ app, applicationId, appName }) {
         await dp.domain.GenerateDomain({ body: { appName } }),
     );
     if (!host) {
-        throw new Error(`domain.generateDomain returned no host for ${app}`);
+        echo(chalk.red(`domain.generateDomain returned no host for ${app}`));
+        process.exit(1);
     }
     await dp.domain.Create({
         body: {

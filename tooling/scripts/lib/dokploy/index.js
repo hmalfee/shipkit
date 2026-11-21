@@ -1,12 +1,20 @@
 import createClient from 'openapi-fetch';
+import { chalk, echo } from 'zx';
 
 function getClient() {
     const { DOKPLOY_URL, DOKPLOY_API_KEY, DOKPLOY_COOKIE } = process.env;
-    if (!DOKPLOY_URL) throw new Error('Missing required env var: DOKPLOY_URL');
-    if (!DOKPLOY_API_KEY && !DOKPLOY_COOKIE)
-        throw new Error(
-            'Missing required env vars: DOKPLOY_URL, DOKPLOY_API_KEY',
+    if (!DOKPLOY_URL) {
+        echo(chalk.red('Missing required env var: DOKPLOY_URL'));
+        process.exit(1);
+    }
+    if (!DOKPLOY_API_KEY && !DOKPLOY_COOKIE) {
+        echo(
+            chalk.red(
+                'Missing required env vars: DOKPLOY_URL, DOKPLOY_API_KEY',
+            ),
         );
+        process.exit(1);
+    }
     const headers = DOKPLOY_API_KEY
         ? { 'x-api-key': DOKPLOY_API_KEY }
         : { Cookie: DOKPLOY_COOKIE };
