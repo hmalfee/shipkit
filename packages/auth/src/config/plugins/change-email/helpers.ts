@@ -87,7 +87,6 @@ export async function assertNoQuotaBlock(
     if (!block) return;
 
     throw new APIError('TOO_MANY_REQUESTS', {
-        code: BASE_ERROR_CODES.EMAIL_CAN_NOT_BE_UPDATED.code,
         message:
             block.reason === 'LIMIT_REACHED'
                 ? 'Email change limit reached.'
