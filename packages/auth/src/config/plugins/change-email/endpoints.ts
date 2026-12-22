@@ -145,6 +145,12 @@ export function createSendChangeEmailVerification({
             }
 
             const request = await claimRequest(ctx, user.id);
+            if (!request) {
+                throw new APIError('FORBIDDEN', {
+                    message: 'Confirm your current email first.',
+                });
+            }
+
             if (request.value.phase !== 'verification') {
                 await storeRequest(ctx, user.id, request);
                 throw new APIError('FORBIDDEN', {

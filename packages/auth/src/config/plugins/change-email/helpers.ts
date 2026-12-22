@@ -133,17 +133,15 @@ export async function recordCompletedChange(
 
 // ---------- Request management ----------
 
+/** Atomically consumes the pending request, or returns `null` if missing or expired. */
 export async function claimRequest(
     ctx: GenericEndpointContext,
     userId: string,
-): Promise<{ value: RequestValue; expiresAt: Date }> {
+): Promise<{ value: RequestValue; expiresAt: Date } | null> {
     const row = await ctx.context.internalAdapter.consumeVerificationValue(
         requestKey(userId),
     );
-    if (!row || row.expiresAt.getTime() <= Date.now())
-        throw new APIError('FORBIDDEN', {
-            message: 'Confirm the code sent to your current email first.',
-        });
+    if (!row || row.expiresAt.getTime() <= Date.now()) return null;
     return {
         value: JSON.parse(row.value) as RequestValue,
         expiresAt: row.expiresAt,
@@ -170,6 +168,16 @@ export async function redeemCode(
     maxAttempts: number,
 ) {
     const request = await claimRequest(ctx, userId);
+    if (!request) {
+        throw phase === 'confirmation'
+            ? new APIError('BAD_REQUEST', {
+                  code: BASE_ERROR_CODES.INVALID_TOKEN.code,
+                  message: 'Code invalid or expired. Request a new one.',
+              })
+            : new APIError('FORBIDDEN', {
+                  message: 'Confirm your current email first.',
+              });
+    }
     const { code, ...rest } = request.value;
     if (request.value.phase !== phase || !code) {
         await storeRequest(ctx, userId, request); // soft failure, put it back untouched
