@@ -144,6 +144,7 @@ export const auth = group('/auth', {
                 .errors({
                     UNAUTHORIZED: {},
                     FORBIDDEN: {},
+                    CONFLICT: {},
                     TOO_MANY_REQUESTS: {},
                 })
                 .responses({ OK: undefined }),

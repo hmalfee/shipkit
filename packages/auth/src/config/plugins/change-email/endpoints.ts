@@ -240,7 +240,7 @@ export function createVerifyChangeEmail({
             // Checked only after the code is proven, so this can't be used
             // to probe which addresses are registered.
             if (await ctx.context.internalAdapter.findUserByEmail(normalized)) {
-                throw new APIError('BAD_REQUEST', {
+                throw new APIError('CONFLICT', {
                     code: BASE_ERROR_CODES.USER_ALREADY_EXISTS.code,
                     message:
                         'Email already exists. Please start over with a different email.',
@@ -258,7 +258,7 @@ export function createVerifyChangeEmail({
             // Probably a concurrent registration claimed this email between the
             // duplicate check and the write.
             if (!updatedUser) {
-                throw new APIError('BAD_REQUEST', {
+                throw new APIError('CONFLICT', {
                     code: BASE_ERROR_CODES.USER_ALREADY_EXISTS.code,
                     message:
                         'Email already exists. Please start over with a different email.',
