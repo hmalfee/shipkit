@@ -101,11 +101,17 @@ export function handleAuthError(
         if (Object.hasOwn(errors, status)) {
             const errorBuilder = errors[status];
             if (typeof errorBuilder === 'function') {
-                throw (errorBuilder as (opts: { message: string }) => unknown)({
+                throw (
+                    errorBuilder as (opts: {
+                        message: string;
+                        cause: unknown;
+                    }) => unknown
+                )({
                     message:
                         err.body.message ??
                         err.message ??
                         'An authentication error occurred',
+                    cause: err,
                 });
             }
         }
@@ -119,8 +125,17 @@ export function handleAuthError(
     ) {
         const errorBuilder = errors[err.status];
         if (typeof errorBuilder === 'function') {
-            throw (errorBuilder as (opts: { message: string }) => unknown)({
-                message: err.message ?? 'An authentication error occurred',
+            throw (
+                errorBuilder as (opts: {
+                    message: string;
+                    cause: unknown;
+                }) => unknown
+            )({
+                message:
+                    err.body?.message ??
+                    err.message ??
+                    'An authentication error occurred',
+                cause: err,
             });
         }
     }
