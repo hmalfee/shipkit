@@ -19,13 +19,6 @@ CREATE TABLE "auth"."accounts" (
     "account_id" text NOT NULL,
     "provider_id" text NOT NULL,
     "user_id" uuid NOT NULL,
-    "access_token" text,
-    "refresh_token" text,
-    "id_token" text,
-    "access_token_expires_at" timestamp,
-    "refresh_token_expires_at" timestamp,
-    "scope" text,
-    "password" text,
     "created_at" timestamp DEFAULT now() NOT NULL,
     "updated_at" timestamp NOT NULL
 );
@@ -54,3 +47,6 @@ ADD CONSTRAINT "accounts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES
 
 --> statement-breakpoint
 CREATE INDEX "accounts_userId_idx" ON "auth"."accounts" USING btree ("user_id");
+
+--> statement-breakpoint
+CREATE UNIQUE INDEX "accounts_provider_account_uidx" ON "auth"."accounts" USING btree ("provider_id", "account_id");

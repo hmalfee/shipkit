@@ -1,9 +1,11 @@
-import { BASE_ERROR_CODES } from 'better-auth';
-import { APIError } from 'better-auth/api';
 import MailChecker from 'mailchecker';
 import validatorNormalizeEmail from 'validator/lib/normalizeEmail';
 
-import type { GenericEndpointContext } from 'better-auth';
+import { AuthError } from './errors';
+
+type EmailLookup = {
+    findUserByEmail(normalizedEmail: string): Promise<unknown>;
+};
 
 // mac.com/me.com are frozen iCloud domains (unassignable as a *new* primary
 // since 2012) that always point to an existing icloud.com inbox, so merging
@@ -133,16 +135,12 @@ async function ensureCustomDisposableDomainsLoaded(): Promise<void> {
 
 /**
  * Rejects disposable/temporary emails, with a bypass for existing users
- * registered before the domain was blocklisted
- *
- * @param originalEmail The sanitized email result from `sanitizeEmail`.
- * @param normalizedEmail The normalized email result from `normalizeEmail`.
- * @param internalAdapter The internal adapter for database operations.
+ * registered before the domain was blocklisted.
  */
 async function assertNotDisposable(
     originalEmail: string,
     normalizedEmail: string,
-    internalAdapter: GenericEndpointContext['context']['internalAdapter'],
+    store: EmailLookup,
 ): Promise<void> {
     await ensureCustomDisposableDomainsLoaded();
 
@@ -150,28 +148,27 @@ async function assertNotDisposable(
 
     // normalizedEmail is what's stored in the DB, so look up by that,
     // not originalEmail.
-    const existing = await internalAdapter.findUserByEmail(normalizedEmail);
+    const existing = await store.findUserByEmail(normalizedEmail);
 
     if (!existing) {
-        throw new APIError('BAD_REQUEST', {
-            message:
-                "Temporary or disposable email addresses aren't allowed. Please use a permanent email address.",
-            code: BASE_ERROR_CODES.INVALID_EMAIL.code,
-        });
+        throw new AuthError(
+            'DISPOSABLE_EMAIL',
+            "Temporary or disposable email addresses aren't allowed. Please use a permanent email address.",
+        );
     }
 }
 
 /**
- * Runs the full email validation pipeline (all three of the functions in order):  
+ * Runs the full email validation pipeline (all three of the functions in order):
  * sanitize → normalize → check if disposable
  */
 export async function runEmailValidationPipeline(
     email: string,
-    internalAdapter: GenericEndpointContext['context']['internalAdapter'],
+    store: EmailLookup,
 ) {
     const sanitized = sanitizeEmail(email);
     const normalized = normalizeEmail(sanitized);
-    await assertNotDisposable(sanitized, normalized, internalAdapter);
+    await assertNotDisposable(sanitized, normalized, store);
     return { sanitized, normalized };
 }
 

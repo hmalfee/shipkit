@@ -55,3 +55,11 @@ Both approaches must be exported from:
 // db/src/pg/schema/index.ts
 export * from './auth';
 ```
+
+### Package Exports
+
+`packages/db/package.json` exports `"./pg/schema/*": "./src/pg/schema/*.ts"` with `"./pg/schema/index": null`:
+
+- Single-file schemas (`<name>.ts`) are exported automatically as `@shipkit/db/pg/schema/<name>` (e.g., `@shipkit/db/pg/schema/public`, `@shipkit/db/pg/schema/auth`).
+- `db/src/pg/schema/index.ts` stays internal to `@shipkit/db` (for `drizzle-kit` and seeding).
+- Folder schemas (`<name>/index.ts`) are not matched by `*.ts` and need an explicit export in `packages/db/package.json`.

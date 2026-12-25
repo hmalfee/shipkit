@@ -5,13 +5,19 @@ import { Pool } from 'pg';
 import { logger } from '@shipkit/telemetry/logger';
 
 import type { Table } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import * as schema from './schema';
+export type Database<
+    TSchema extends Record<string, unknown> = Record<string, never>,
+> = NodePgDatabase<TSchema> & { $client: Pool };
 
-let instance: ReturnType<typeof drizzle<typeof schema>> | undefined;
-
-export function createDb(connectionString: string, { debug = false } = {}) {
-    if (instance) return instance;
+export function createDb<
+    TSchema extends Record<string, unknown> = Record<string, never>,
+>(
+    connectionString: string,
+    options: { schema?: TSchema; debug?: boolean } = {},
+): Database<TSchema> {
+    const { schema, debug = false } = options;
 
     const pool = new Pool({ connectionString });
 
@@ -29,12 +35,8 @@ export function createDb(connectionString: string, { debug = false } = {}) {
         logger.error('[POSTGRES]', { error: err });
     });
 
-    instance = drizzle(pool, { schema });
-    return instance;
+    return drizzle(pool, { schema });
 }
-
-type Database = ReturnType<typeof createDb>;
-export { type Database };
 
 type ColumnsOf<T extends Table> = T['_']['columns'];
 

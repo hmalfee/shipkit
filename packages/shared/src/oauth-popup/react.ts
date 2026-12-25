@@ -2,11 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type {
-    OAuthError,
-    OAuthPopupErrorCode,
-    OAuthResponse,
-} from './protocol';
+import type { OAuthPopupPayload } from './protocol';
 
 import { OAUTH_POPUP_CALLBACK_PATH } from '../constants';
 import {
@@ -16,10 +12,8 @@ import {
     parseOAuthPopupMessage,
 } from './protocol';
 
-export interface OAuthErrorCopy {
-    title: string;
-    description: string;
-}
+export { OAUTH_POPUP_ERROR_CODES };
+export type { OAuthPopupErrorCode } from './protocol';
 
 export interface PopupWindowOptions {
     width?: number;
@@ -34,54 +28,17 @@ export const POPUP_SIZES = {
     tall: { width: 520, height: 700 },
 } satisfies Record<string, PopupWindowOptions>;
 
-const KNOWN_COPY: Record<OAuthPopupErrorCode, OAuthErrorCopy> = {
-    [OAUTH_POPUP_ERROR_CODES.Closed]: {
-        title: 'Sign-in cancelled',
-        description: 'The sign-in window was closed before you finished.',
-    },
-    [OAUTH_POPUP_ERROR_CODES.Blocked]: {
-        title: 'Popup blocked',
-        description:
-            'Your browser blocked the sign-in window. Allow popups for this site and try again.',
-    },
-    [OAUTH_POPUP_ERROR_CODES.UrlError]: {
-        title: "Couldn't start sign-in",
-        description: 'We could not reach the provider. Please try again.',
-    },
-    [OAUTH_POPUP_ERROR_CODES.Failed]: {
-        title: 'Sign-in failed',
-        description:
-            'Something went wrong while signing you in. Please try again.',
-    },
-};
-
 const POLL_INTERVAL_MS = 500;
 // After the popup reports `closed`, wait before declaring it cancelled so an
 // in-flight success message (it posts and closes immediately) can win the race.
 const CLOSED_GRACE_MS = 500;
 const FLOW_COOKIE_MAX_AGE_S = 600;
 
-/**
- * Friendly title/description for an error code. Never exposes a raw code and
- * never shows provider-supplied text (it arrives via an attacker-controllable URL).
- */
-export function getOAuthErrorCopy(code: string): OAuthErrorCopy {
-    if (Object.hasOwn(KNOWN_COPY, code)) {
-        return KNOWN_COPY[code as OAuthPopupErrorCode];
-    }
-    // `access_denied` -> `Access denied`
-    const words = code.replace(/[_-]+/g, ' ').trim().toLowerCase();
-    return {
-        title: words
-            ? words.charAt(0).toUpperCase() + words.slice(1)
-            : KNOWN_COPY[OAUTH_POPUP_ERROR_CODES.Failed].title,
-        description: 'Please try again.',
-    };
-}
-
-const failure = (code: string): OAuthError => ({
+const failure = (
+    code: string,
+): Extract<OAuthPopupPayload, { success: false }> => ({
     success: false,
-    error: { code, ...getOAuthErrorCopy(code) },
+    error: { code },
 });
 
 function getPopupFeatures({
@@ -126,7 +83,7 @@ const endFlow = () => {
 
 /**
  * Opener-side OAuth popup flow. Resolves with the response posted by the
- * OAuth callback handler, or an OAuthError for blocked / closed / URL errors.
+ * OAuth callback handler, or a failure code for blocked / closed / URL errors.
  *
  * Messages are only accepted if they echo this attempt's nonce, which blocks
  * forged messages and cross-tab crosstalk. Still, treat `success` as a signal:
@@ -134,7 +91,7 @@ const endFlow = () => {
  */
 export function useOAuthPopup() {
     const [isPopupOpen, setIsPopupOpen] = useState(false);
-    const [error, setError] = useState<OAuthErrorCopy | undefined>();
+    const [error, setError] = useState<{ code: string } | undefined>();
     // Cancels the in-flight attempt (if any).
     const cancelRef = useRef<(() => void) | null>(null);
 
@@ -147,7 +104,7 @@ export function useOAuthPopup() {
         (
             getUrl: () => Promise<string> | string,
             options?: PopupWindowOptions,
-        ): Promise<OAuthResponse> => {
+        ): Promise<OAuthPopupPayload> => {
             cancelRef.current?.(); // one attempt at a time
             setError(undefined);
 
@@ -170,7 +127,10 @@ export function useOAuthPopup() {
                 let settled = false;
                 const cleanups: Array<() => void> = [endFlow];
 
-                const settle = (response: OAuthResponse, silent = false) => {
+                const settle = (
+                    response: OAuthPopupPayload,
+                    silent = false,
+                ) => {
                     if (settled) return;
                     settled = true;
                     for (const cleanup of cleanups) cleanup();
@@ -182,12 +142,7 @@ export function useOAuthPopup() {
                     cancelRef.current = null;
                     setIsPopupOpen(false);
                     setError(
-                        silent || response.success
-                            ? undefined
-                            : {
-                                  title: response.error.title,
-                                  description: response.error.description,
-                              },
+                        silent || response.success ? undefined : response.error,
                     );
                     resolve(response);
                 };

@@ -2,6 +2,8 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 
 import { createAuth } from '@shipkit/auth';
 import { createDb } from '@shipkit/db/pg';
+import { accounts, users } from '@shipkit/db/pg/schema/auth';
+import * as publicSchema from '@shipkit/db/pg/schema/public';
 import { createRedisClient } from '@shipkit/db/redis';
 import { createFetchHandler } from '@shipkit/orpc-utils/server';
 import { logger } from '@shipkit/telemetry/logger';
@@ -14,6 +16,7 @@ import { authConfig } from './auth.config';
 import { appRouter } from './router';
 
 const db = createDb(env.POSTGRES_URL, {
+    schema: publicSchema,
     debug: env.NODE_ENV === 'development',
 });
 const redis = createRedisClient(env.REDIS_URL, {
@@ -35,7 +38,11 @@ export const orpc = (): MiddlewareHandler => async (c) => {
         socketIp: getConnInfo(c).remote.address,
         auth: createAuth({
             headers: { request: c.req.raw.headers, response: resHeaders },
-            storage: { database: db, redisClient: redis },
+            storage: {
+                database: db,
+                tables: { users, accounts },
+                redisClient: redis,
+            },
             config: authConfig,
         }),
         db,

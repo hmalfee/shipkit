@@ -3,12 +3,12 @@
     "type": "module",
     "exports": {
         "./pg": "./src/pg/index.ts",
-        "./pg/schema": "./src/pg/schema/index.ts",
+        "./pg/schema/*": "./src/pg/schema/*.ts",
+        "./pg/schema/index": null,
         "./redis": "./src/redis/index.ts"
     },
     "scripts": {
         "clean": "git clean -xdf .cache .turbo node_modules -e .env -e .env.*",
-        "db:auth-schema": "tsx scripts/auth-schema",
         "db:generate": "SKIP_ENV_VALIDATION=1 drizzle-kit generate",
         "db:migrate": "drizzle-kit migrate",
         "db:seed": "tsx scripts/seed.ts",
@@ -20,6 +20,7 @@
         "typecheck": "tsc"
     },
     "dependencies": {
+        "@shipkit/auth": "workspace:*",
         "@shipkit/env": "workspace:*",
         "@shipkit/telemetry": "workspace:*",
         "drizzle-orm": "^0.45.1",
@@ -28,9 +29,7 @@
     },
     "devDependencies": {
         "@faker-js/faker": "^10.5.0",
-        "@shipkit/auth": "workspace:*",
         "@types/pg": "^8.16.0",
-        "diff": "9.0.0",
         "drizzle-kit": "^0.31.8",
         "tsx": "catalog:"
     }

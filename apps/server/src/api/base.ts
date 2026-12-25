@@ -1,3 +1,4 @@
+import { authErrorHandler } from '@shipkit/auth/orpc';
 import {
     createContextGuard,
     createDefineRouter,
@@ -15,6 +16,8 @@ import { env } from '@/env';
 
 import type { Auth } from '@shipkit/auth';
 import type { Database } from '@shipkit/db/pg';
+import type { users } from '@shipkit/db/pg/schema/auth';
+import type * as publicSchema from '@shipkit/db/pg/schema/public';
 import type { Redis } from '@shipkit/db/redis';
 import type { ContextFromProcedures } from '@shipkit/orpc-utils/server';
 import type { Logger } from '@shipkit/telemetry/logger';
@@ -24,8 +27,8 @@ type Context = {
     resHeaders: Headers;
     /** TCP peer address. Used for proxy headers only if the peer is in TRUSTED_PROXIES. */
     socketIp?: string | undefined;
-    auth: Auth;
-    db: Database;
+    auth: Auth<typeof users>;
+    db: Database<typeof publicSchema>;
     redis: Redis;
     logger: Logger;
 };
@@ -43,6 +46,7 @@ const procedures = implementer
         }),
     )
     .use(simulateLatency({ enabled: env.NODE_ENV === 'development' }))
+    .use(authErrorHandler)
     .use(async ({ context, next }) => {
         const session = await context.auth.getSession();
         return next({ context: { session } });

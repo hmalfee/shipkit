@@ -139,6 +139,7 @@ const cookieDomain =
 
 export const authConfig: CreateAuthContext['config'] = {
     secret: env.AUTH_SECRET,
+    trustedOrigins: [env.WEB_URL],
     useSecureCookies: env.USE_SECURE_AUTH_COOKIES ?? false,
     otp: {
         length: OTP_LENGTH,

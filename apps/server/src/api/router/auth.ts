@@ -1,5 +1,3 @@
-import { handleAuthError } from '@shipkit/auth/orpc';
-
 import { authed, defineRouter, guest, rateLimited } from '../base';
 
 // Route-wide ceiling on emails sent by each route. Per-IP and per-address
@@ -10,7 +8,7 @@ export const auth = defineRouter.auth({
     me: async ({ context }) => {
         if (!context.session) return { status: 200, body: null };
         const { id, name, displayEmail, image, roles } = context.session.user;
-        const status = await context.auth.changeEmailStatus();
+        const status = await context.auth.changeEmail.getStatus();
         return {
             status: 200,
             body: {
@@ -30,13 +28,9 @@ export const auth = defineRouter.auth({
                 by: (i) => ({ email: i.body.email }),
                 global: EMAIL_SEND_GLOBAL,
             },
-            guest(async ({ context, input, errors }) => {
-                try {
-                    await context.auth.signInWithEmail(input.body);
-                    return { status: 200 };
-                } catch (err) {
-                    handleAuthError(err, errors);
-                }
+            guest(async ({ context, input }) => {
+                await context.auth.emailSignIn.send(input.body);
+                return { status: 200 };
             }),
         ),
         verify: {
@@ -46,29 +40,24 @@ export const auth = defineRouter.auth({
                     by: (i) => ({ email: i.body.email }),
                     escalate: true,
                 },
-                guest(async ({ context, input, errors }) => {
-                    try {
-                        await context.auth.verifyOtp(input.body);
-                        return { status: 200 };
-                    } catch (err) {
-                        handleAuthError(err, errors);
-                    }
+                guest(async ({ context, input }) => {
+                    await context.auth.emailSignIn.verifyOtp(input.body);
+                    return { status: 200 };
                 }),
             ),
             magicLink: rateLimited(
                 { tier: 'RELAXED' },
                 guest(async ({ context, input }) => {
-                    const response = await context.auth.$api(
-                        'verifyMagicLink',
-                        {
-                            query: {
-                                token: input.query.token,
-                                callbackURL: input.query.callbackURL,
-                            },
-                        },
-                    );
-                    const location = response.headers.get('location') ?? '/';
-                    return { status: 302, headers: { location } };
+                    const { redirectTo, success } =
+                        await context.auth.emailSignIn.verifyMagicLink(
+                            input.query,
+                        );
+                    if (!success) {
+                        context.logger.warn(
+                            '[auth] email-sign-in redirect failed',
+                        );
+                    }
+                    return { status: 302, headers: { location: redirectTo } };
                 }),
             ),
         },
@@ -76,67 +65,50 @@ export const auth = defineRouter.auth({
     oauth: {
         signIn: rateLimited(
             { tier: 'RELAXED' },
-            guest(async ({ context, input, errors }) => {
-                try {
-                    const result = await context.auth.signInSocial({
-                        provider: input.params.provider,
-                    });
-                    return {
-                        status: 200,
-                        body: {
-                            url: result.url ?? '',
-                            redirect: result.redirect ?? false,
-                        },
-                    };
-                } catch (err) {
-                    handleAuthError(err, errors);
-                }
+            guest(async ({ context, input }) => {
+                const result = await context.auth.oauth.signIn({
+                    provider: input.params.provider,
+                });
+                return { status: 200, body: result };
             }),
         ),
         callback: rateLimited(
             { tier: 'RELAXED' },
             guest(async ({ context, input }) => {
-                const response = await context.auth.$api('callbackOAuth', {
-                    query: input.query,
-                    params: { id: input.params.provider },
-                });
-                const location = response.headers.get('location') ?? '/';
-                return { status: 302, headers: { location } };
+                const { redirectTo, success } =
+                    await context.auth.oauth.callback({
+                        provider: input.params.provider,
+                        query: input.query,
+                    });
+                if (!success) {
+                    context.logger.warn('[auth] oauth redirect failed', {
+                        provider: input.params.provider,
+                    });
+                }
+                return { status: 302, headers: { location: redirectTo } };
             }),
         ),
     },
-    signOut: authed(async ({ context, errors }) => {
-        try {
-            await context.auth.signOut();
-            return { status: 204 };
-        } catch (err) {
-            handleAuthError(err, errors);
-        }
+    signOut: authed(async ({ context }) => {
+        await context.auth.signOut();
+        return { status: 204 };
     }),
     changeEmail: {
         confirmation: {
             send: rateLimited(
                 { tier: 'STRICT', global: EMAIL_SEND_GLOBAL },
-                authed(async ({ context, errors }) => {
-                    try {
-                        await context.auth.sendChangeEmailConfirmation();
-                        return { status: 200 };
-                    } catch (err) {
-                        handleAuthError(err, errors);
-                    }
+                authed(async ({ context }) => {
+                    await context.auth.changeEmail.sendConfirmation();
+                    return { status: 200 };
                 }),
             ),
             submit: rateLimited(
                 { tier: 'MODERATE', escalate: true },
-                authed(async ({ context, input, errors }) => {
-                    try {
-                        await context.auth.confirmChangeEmail({
-                            otp: input.body.otp,
-                        });
-                        return { status: 200 };
-                    } catch (err) {
-                        handleAuthError(err, errors);
-                    }
+                authed(async ({ context, input }) => {
+                    await context.auth.changeEmail.submitConfirmation({
+                        otp: input.body.otp,
+                    });
+                    return { status: 200 };
                 }),
             ),
         },
@@ -147,41 +119,29 @@ export const auth = defineRouter.auth({
                     by: (i) => ({ email: i.body.newEmail }),
                     global: EMAIL_SEND_GLOBAL,
                 },
-                authed(async ({ context, input, errors }) => {
-                    try {
-                        await context.auth.sendChangeEmailVerification({
-                            newEmail: input.body.newEmail,
-                        });
-                        return { status: 200 };
-                    } catch (err) {
-                        handleAuthError(err, errors);
-                    }
+                authed(async ({ context, input }) => {
+                    await context.auth.changeEmail.sendVerification({
+                        newEmail: input.body.newEmail,
+                    });
+                    return { status: 200 };
                 }),
             ),
             submit: rateLimited(
                 { tier: 'MODERATE', escalate: true },
-                authed(async ({ context, input, errors }) => {
-                    try {
-                        await context.auth.verifyChangeEmail({
-                            otp: input.body.otp,
-                        });
-                        return { status: 200 };
-                    } catch (err) {
-                        handleAuthError(err, errors);
-                    }
+                authed(async ({ context, input }) => {
+                    await context.auth.changeEmail.submitVerification({
+                        otp: input.body.otp,
+                    });
+                    return { status: 200 };
                 }),
             ),
         },
     },
     updateProfile: rateLimited(
         { tier: 'STANDARD' },
-        authed(async ({ context, input, errors }) => {
-            try {
-                await context.auth.updateUser(input.body);
-                return { status: 200 };
-            } catch (err) {
-                handleAuthError(err, errors);
-            }
+        authed(async ({ context, input }) => {
+            await context.auth.updateUser(input.body);
+            return { status: 200 };
         }),
     ),
 });

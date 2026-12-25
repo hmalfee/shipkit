@@ -25,7 +25,7 @@ type NarrowedContext<C, K extends PropertyKey> = Omit<C, K> & {
 
 /**
  * `C` with `K` narrowed to its falsy members only (negate path).
- * e.g. `session: StrictSession | null` becomes `session: null`.
+ * e.g. `session: Session | null` becomes `session: null`.
  */
 type NegatedContext<C, K extends PropertyKey> = Omit<C, K> & {
     [P in K & keyof C]-?: Extract<C[P], Falsy>;
@@ -131,7 +131,9 @@ export function createContextGuard<TContext extends object>(): {
         E extends CommonORPCErrorCode,
     >(config: {
         key: K;
-        check?: (context: NarrowedContext<TContext, K>) => boolean;
+        check?: (
+            context: NarrowedContext<TContext, K>,
+        ) => boolean | Promise<boolean>;
         error: E;
         message?: string;
         negate?: false;
@@ -142,7 +144,9 @@ export function createContextGuard<TContext extends object>(): {
         E extends CommonORPCErrorCode,
     >(config: {
         key: K;
-        check?: (context: NarrowedContext<TContext, K>) => boolean;
+        check?: (
+            context: NarrowedContext<TContext, K>,
+        ) => boolean | Promise<boolean>;
         error: E;
         message?: string;
         negate?: boolean;
@@ -168,9 +172,9 @@ export function createContextGuard<TContext extends object>(): {
                     ? !value
                     : value &&
                       // Cast is type-level only: the falsy check just passed.
-                      (check?.(
+                      ((await check?.(
                           o.context as unknown as NarrowedContext<TContext, K>,
-                      ) ??
+                      )) ??
                           true);
                 if (!passes) {
                     throw o.errors[error](

@@ -30,7 +30,7 @@ export interface TelemetryConfig extends BaseTelemetryConfig {
     ignoredRoutes?: string[];
     /** URLs or domains to ignore from outbound telemetry tracing. */
     ignoredUrls?: string[];
-    /** Tracer scope names to suppress entirely (e.g. 'better-auth'). */
+    /** Tracer scope names to suppress entirely. */
     ignoredScopes?: string[];
     extraSpanProcessors?: SpanProcessor[];
     /** Enable Next.js specific telemetry filtering. */

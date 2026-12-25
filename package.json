@@ -54,13 +54,6 @@
         "turbo run typecheck",
         "turbo run knip",
         {
-            "command": "pnpm --filter @shipkit/db db:auth-schema --all",
-            "match": [
-                "@shipkit/db",
-                "@shipkit/auth"
-            ]
-        },
-        {
             "command": "pnpm --filter @shipkit/db db:generate",
             "match": [
                 "@shipkit/db"

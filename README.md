@@ -26,7 +26,7 @@ A production-ready, full-stack **TypeScript** starter template — built to help
 
 **Auth**
 
-- [better-auth](https://www.better-auth.com) — modern authentication for TypeScript
+- Built-in `@shipkit/auth` package — email OTP/magic link, Google OAuth, and Redis-backed sessions (inspired by [Better Auth](https://www.better-auth.com))
 
 **Observability**
 
@@ -74,10 +74,10 @@ A production-ready, full-stack **TypeScript** starter template — built to help
 
 ```
 apps/
-  server/   → Hono API (oRPC + better-auth)
+  server/   → Hono API (oRPC + @shipkit/auth)
   web/      → Next.js frontend
 packages/
-  auth/     → better-auth configuration
+  auth/     → built-in auth package (sessions, email OTP/magic link, OAuth)
   db/       → Drizzle schema, Postgres & Redis clients
   shared/   → shared oRPC contracts & Zod schemas
   ui/       → shadcn/ui component library

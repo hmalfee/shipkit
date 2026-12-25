@@ -6,7 +6,11 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { OAUTH_PROVIDERS } from '@shipkit/shared/constants';
-import { POPUP_SIZES, useOAuthPopup } from '@shipkit/shared/oauth-popup/react';
+import {
+    OAUTH_POPUP_ERROR_CODES,
+    POPUP_SIZES,
+    useOAuthPopup,
+} from '@shipkit/shared/oauth-popup/react';
 import {
     Alert,
     AlertDescription,
@@ -17,11 +21,68 @@ import { cn } from '@shipkit/ui/lib/utils';
 
 import { api, useUtils } from '@/lib/api/client';
 
+import type { OAuthCallbackErrorCode } from '@shipkit/auth';
 import type { OAUTH_PROVIDER_IDS } from '@shipkit/shared/constants';
+import type { OAuthPopupErrorCode } from '@shipkit/shared/oauth-popup/react';
 
 import { useAuthRedirect } from './auth-redirect-context';
 
 type OAuthProviderId = (typeof OAUTH_PROVIDER_IDS)[number];
+type OAuthErrorCode = OAuthPopupErrorCode | OAuthCallbackErrorCode;
+
+interface OAuthErrorCopy {
+    title: string;
+    description: string;
+}
+
+const SESSION_EXPIRED_COPY: OAuthErrorCopy = {
+    title: 'Sign-in session expired',
+    description: 'The sign-in window stayed open too long. Please try again.',
+};
+
+const GENERIC_FAILURE_COPY: OAuthErrorCopy = {
+    title: 'Sign-in failed',
+    description: 'Something went wrong while signing you in. Please try again.',
+};
+
+const OAUTH_ERROR_COPY: Record<OAuthErrorCode, OAuthErrorCopy> = {
+    [OAUTH_POPUP_ERROR_CODES.Closed]: {
+        title: 'Sign-in cancelled',
+        description: 'The sign-in window was closed before you finished.',
+    },
+    [OAUTH_POPUP_ERROR_CODES.Blocked]: {
+        title: 'Popup blocked',
+        description:
+            'Your browser blocked the sign-in window. Allow popups for this site and try again.',
+    },
+    [OAUTH_POPUP_ERROR_CODES.UrlError]: {
+        title: "Couldn't start sign-in",
+        description: 'We could not reach the provider. Please try again.',
+    },
+    [OAUTH_POPUP_ERROR_CODES.Failed]: GENERIC_FAILURE_COPY,
+    access_denied: {
+        title: 'Sign-in cancelled',
+        description: 'You cancelled sign-in before it finished.',
+    },
+    account_not_linked: {
+        title: "Couldn't link this sign-in automatically",
+        description:
+            'An account with this email already exists. Please sign in with your email instead.',
+    },
+    invalid_email: {
+        title: 'Email unavailable',
+        description:
+            "The provider didn't return a valid email address. Please sign in with your email instead.",
+    },
+    state_not_found: SESSION_EXPIRED_COPY,
+    state_invalid: SESSION_EXPIRED_COPY,
+    state_mismatch: SESSION_EXPIRED_COPY,
+    provider_error: GENERIC_FAILURE_COPY,
+    no_code: GENERIC_FAILURE_COPY,
+    invalid_code: GENERIC_FAILURE_COPY,
+    unable_to_get_user_info: GENERIC_FAILURE_COPY,
+    user_not_found: GENERIC_FAILURE_COPY,
+};
 
 // Providers whose default.svg is dark and vanishes on dark backgrounds
 const INVERT_IN_DARK = new Set<OAuthProviderId>([]);
@@ -61,14 +122,19 @@ export function OAuthButtons() {
 
     const oneAuthInProgress =
         oauthSignInMutation.isPending || !!pendingProvider;
+    const errorCopy = error
+        ? Object.hasOwn(OAUTH_ERROR_COPY, error.code)
+            ? OAUTH_ERROR_COPY[error.code as OAuthErrorCode]
+            : GENERIC_FAILURE_COPY
+        : undefined;
 
     return (
         <div className="flex w-full flex-col space-y-3">
-            {error && (
+            {errorCopy && (
                 <Alert variant="destructive">
                     <AlertCircleIcon />
-                    <AlertTitle>{error.title}</AlertTitle>
-                    <AlertDescription>{error.description}</AlertDescription>
+                    <AlertTitle>{errorCopy.title}</AlertTitle>
+                    <AlertDescription>{errorCopy.description}</AlertDescription>
                 </Alert>
             )}
 

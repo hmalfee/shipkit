@@ -29,14 +29,6 @@ export interface OAuthPopupMessage {
     payload: OAuthPopupPayload;
 }
 
-/** What `useOAuthPopup` resolves with on failure. Ready to render. */
-export interface OAuthError {
-    success: false;
-    error: { code: string; title: string; description: string };
-}
-
-export type OAuthResponse = { success: true; data: null } | OAuthError;
-
 const ERROR_CODE_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
 const NONCE_PATTERN = /^[A-Za-z0-9]{16,64}$/;
 

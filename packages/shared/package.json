@@ -18,9 +18,9 @@
         "server-only": "^0.0.1"
     },
     "devDependencies": {
+        "@shipkit/auth": "workspace:*",
         "@shipkit/ts-config": "workspace:*",
         "@types/react": "catalog:",
-        "better-auth": "catalog:",
         "next": "catalog:",
         "typescript": "catalog:"
     },
