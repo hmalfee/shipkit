@@ -56,7 +56,8 @@
         {
             "command": "pnpm --filter @shipkit/db db:generate",
             "match": [
-                "@shipkit/db"
+                "@shipkit/db",
+                "packages/auth/src/schema.ts"
             ]
         }
     ]
