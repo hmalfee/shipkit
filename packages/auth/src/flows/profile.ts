@@ -1,9 +1,12 @@
-import type { Deps, UserBase } from '../types';
+import type { AccountBase, Deps, UserBase } from '../types';
 
 import { AuthError } from '../errors';
 import { requireSession } from '../session';
 
-export function createProfile<TUser extends UserBase>(deps: Deps<TUser>) {
+export function createProfile<
+    TUser extends UserBase,
+    TAccount extends AccountBase,
+>(deps: Deps<TUser, TAccount>) {
     return {
         async updateUser(body: { name: string }) {
             const { session } = await requireSession(deps);

@@ -1,4 +1,4 @@
-import type { Deps, RedirectResult, UserBase } from '../types';
+import type { AccountBase, Deps, RedirectResult, UserBase } from '../types';
 
 import { constantTimeEqual, generateRandomString } from '../crypto';
 import { runEmailValidationPipeline } from '../email-validation';
@@ -22,7 +22,10 @@ const EMAIL_SIGN_IN_ERROR_CODES = {
 type OTPValue = { otp: string; token: string; attempts: number };
 type TokenValue = { email: string; callbackURL?: string };
 
-export function createEmailSignIn<TUser extends UserBase>(deps: Deps<TUser>) {
+export function createEmailSignIn<
+    TUser extends UserBase,
+    TAccount extends AccountBase,
+>(deps: Deps<TUser, TAccount>) {
     async function findOrCreateEmailUser(
         normalizedEmail: string,
         sanitizedEmail: string,

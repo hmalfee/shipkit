@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
-import type { Account, Database, UserBase } from '../types';
+import type { AccountBase, Database, UserBase } from '../types';
 import type { RedisStore } from './redis';
 
 export type UsersTable = PgTable & {
@@ -17,7 +17,7 @@ export type UsersTable = PgTable & {
 };
 
 export type AccountsTable = PgTable & {
-    $inferSelect: Account;
+    $inferSelect: AccountBase;
     id: AnyPgColumn;
     userId: AnyPgColumn;
     providerId: AnyPgColumn;
@@ -46,9 +46,10 @@ const CLEANUP_LOCK_POLL_MS = 250;
 
 export function createDrizzleStore<
     TUsers extends UsersTable,
-    TAccounts extends AccountsTable = AccountsTable,
+    TAccounts extends AccountsTable,
 >(db: Database, tables: Tables<TUsers, TAccounts>) {
     type TUser = TUsers['$inferSelect'];
+    type TAccount = TAccounts['$inferSelect'];
     const users = tables.users as UsersTable;
     const accounts = tables.accounts as AccountsTable;
 
@@ -81,7 +82,7 @@ export function createDrizzleStore<
             image?: string | null;
         },
         accountData: { providerId: string; accountId: string },
-    ): Promise<{ user: TUser; account: Account }> {
+    ): Promise<{ user: TUser; account: TAccount }> {
         return db.transaction(async (tx) => {
             const [user] = await tx
                 .insert(users)
@@ -108,7 +109,7 @@ export function createDrizzleStore<
 
             return {
                 user: user as TUser,
-                account: account as Account,
+                account: account as TAccount,
             };
         });
     }
@@ -133,7 +134,7 @@ export function createDrizzleStore<
     async function findAccountByKey(
         providerId: string,
         accountId: string,
-    ): Promise<Account | null> {
+    ): Promise<TAccount | null> {
         const [row] = await db
             .select()
             .from(accounts)
@@ -144,14 +145,14 @@ export function createDrizzleStore<
                 ),
             )
             .limit(1);
-        return (row as Account | undefined) ?? null;
+        return (row as TAccount | undefined) ?? null;
     }
 
     async function createAccount(data: {
         userId: string;
         providerId: string;
         accountId: string;
-    }): Promise<Account> {
+    }): Promise<TAccount> {
         const [row] = await db
             .insert(accounts)
             .values({
@@ -162,7 +163,7 @@ export function createDrizzleStore<
             })
             .returning();
         if (!row) throw new Error('Failed to create account');
-        return row as Account;
+        return row as TAccount;
     }
 
     /**
@@ -220,9 +221,12 @@ export function createDrizzleStore<
     };
 }
 
-export type DrizzleStore<TUser extends UserBase = UserBase> = ReturnType<
+export type DrizzleStore<
+    TUser extends UserBase = UserBase,
+    TAccount extends AccountBase = AccountBase,
+> = ReturnType<
     typeof createDrizzleStore<
         UsersTable & { $inferSelect: TUser },
-        AccountsTable
+        AccountsTable & { $inferSelect: TAccount }
     >
 >;

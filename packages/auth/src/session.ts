@@ -1,4 +1,10 @@
-import type { Deps, Session, SessionData, UserBase } from './types';
+import type {
+    AccountBase,
+    Deps,
+    Session,
+    SessionData,
+    UserBase,
+} from './types';
 
 import {
     createCookieSpec,
@@ -117,7 +123,10 @@ async function signOut<TUser extends UserBase>(
     expireCookie(deps.resHeaders, cookieSpec);
 }
 
-export function createSession<TUser extends UserBase>(deps: Deps<TUser>) {
+export function createSession<
+    TUser extends UserBase,
+    TAccount extends AccountBase,
+>(deps: Deps<TUser, TAccount>) {
     return {
         getSession: () => getSession(deps),
         signOut: () => signOut(deps),

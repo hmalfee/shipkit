@@ -16,7 +16,7 @@ export type { AuthErrorCode, AuthErrorStatus } from './errors';
 export type { OAuthCallbackErrorCode } from './flows/oauth';
 export type { AccountsTable, Tables, UsersTable } from './store/drizzle';
 export type {
-    Account,
+    AccountBase,
     AuthConfig,
     CreateAuthContext,
     Database,
@@ -28,12 +28,13 @@ export type {
 
 export function createAuth<
     TUsers extends UsersTable,
-    TAccounts extends AccountsTable = AccountsTable,
+    TAccounts extends AccountsTable,
 >(ctx: CreateAuthContext<TUsers, TAccounts>) {
     type TUser = TUsers['$inferSelect'];
+    type TAccount = TAccounts['$inferSelect'];
     const config = resolveDefaults(ctx.config);
     const userDateColumns = getUserDateColumns(ctx.storage.tables.users);
-    const deps: Deps<TUser> = {
+    const deps: Deps<TUser, TAccount> = {
         db: createDrizzleStore<TUsers, TAccounts>(
             ctx.storage.database,
             ctx.storage.tables,
@@ -58,6 +59,7 @@ export function createAuth<
     };
 }
 
-export type Auth<TUsers extends UsersTable = UsersTable> = ReturnType<
-    typeof createAuth<TUsers>
->;
+export type Auth<
+    TUsers extends UsersTable = UsersTable,
+    TAccounts extends AccountsTable = AccountsTable,
+> = ReturnType<typeof createAuth<TUsers, TAccounts>>;

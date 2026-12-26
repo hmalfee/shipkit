@@ -1,4 +1,4 @@
-import type { ChangeEmailStage, Deps, UserBase } from '../types';
+import type { AccountBase, ChangeEmailStage, Deps, UserBase } from '../types';
 
 import { constantTimeEqual, generateRandomString } from '../crypto';
 import {
@@ -30,7 +30,10 @@ const requestKey = (userId: string) => `change-email-request:${userId}`;
 const cooldownKey = (userId: string) =>
     `change-email-resend-cooldown:${userId}`;
 
-export function createChangeEmail<TUser extends UserBase>(deps: Deps<TUser>) {
+export function createChangeEmail<
+    TUser extends UserBase,
+    TAccount extends AccountBase,
+>(deps: Deps<TUser, TAccount>) {
     async function getQuotaBlock(userId: string) {
         const { windowDays, maxPerWindow, cooldownHours } =
             deps.config.changeEmail;

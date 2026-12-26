@@ -53,7 +53,7 @@ export type UserBase = {
     updatedAt: Date;
 };
 
-export type Account = {
+export type AccountBase = {
     id: string;
     userId: string;
     providerId: string;
@@ -145,8 +145,11 @@ export type ResolvedAuthConfig = Omit<
     runInBackground: (promise: Promise<unknown>) => Promise<void> | void;
 };
 
-export type Deps<TUser extends UserBase = UserBase> = {
-    db: DrizzleStore<TUser>;
+export type Deps<
+    TUser extends UserBase = UserBase,
+    TAccount extends AccountBase = AccountBase,
+> = {
+    db: DrizzleStore<TUser, TAccount>;
     redis: RedisStore<TUser>;
     reqHeaders: Headers;
     resHeaders: Headers;

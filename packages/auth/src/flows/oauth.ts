@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import type { Deps, OAuthProviderId, RedirectResult, UserBase } from '../types';
+import type {
+    AccountBase,
+    Deps,
+    OAuthProviderId,
+    RedirectResult,
+    UserBase,
+} from '../types';
 
 import { normalizeEmail, sanitizeEmail } from '../email-validation';
 import { appendRedirectError } from '../errors';
@@ -30,7 +36,10 @@ const OAUTH_CALLBACK_ERROR_CODES = {
 export type OAuthCallbackErrorCode =
     (typeof OAUTH_CALLBACK_ERROR_CODES)[keyof typeof OAUTH_CALLBACK_ERROR_CODES];
 
-export function createOAuth<TUser extends UserBase>(deps: Deps<TUser>) {
+export function createOAuth<
+    TUser extends UserBase,
+    TAccount extends AccountBase,
+>(deps: Deps<TUser, TAccount>) {
     async function signIn(body: { provider: OAuthProviderId }) {
         assertFormCsrf(deps.reqHeaders, deps.config.trustedOrigins);
 

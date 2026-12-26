@@ -6,6 +6,7 @@ import base, {
 
 export default defineConfig({
     extends: [base],
+    jsPlugins: [{ name: 'shipkit-auth', specifier: '@shipkit/auth/eslint' }],
     overrides: [
         {
             files: ['src/**/*.ts'],
@@ -20,6 +21,12 @@ export default defineConfig({
                                     'apps/server must not import @orpc directly. Use @shipkit/orpc-utils instead.',
                             },
                         ],
+                    },
+                ],
+                'shipkit-auth/no-direct-auth-tables': [
+                    'error',
+                    {
+                        sources: ['@shipkit/db/pg/schema/auth'],
                     },
                 ],
             },
