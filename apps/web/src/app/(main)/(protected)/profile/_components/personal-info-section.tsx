@@ -20,7 +20,7 @@ type FieldErrors = Array<{ message?: string } | undefined>;
 
 export function PersonalInfoSection({ name }: { name: string }) {
     const utils = useUtils();
-    const { useMutation, inputSchema } = api.auth.updateProfile;
+    const { useMutation, schema } = api.auth.updateProfile;
 
     const update = useMutation({
         onSuccess: async () => {
@@ -30,14 +30,17 @@ export function PersonalInfoSection({ name }: { name: string }) {
     });
 
     const form = useForm({
-        defaultValues: { body: { name } },
+        defaultValues: { name },
         validationLogic: revalidateLogic({
             mode: 'submit',
             modeAfterSubmission: 'change',
         }),
-        validators: { onDynamic: inputSchema },
+        validators: { onDynamic: schema.body },
         onSubmit: ({ value, formApi }) =>
-            update.mutate(value, { onSuccess: () => formApi.reset(value) }),
+            update.mutate(
+                { body: value },
+                { onSuccess: () => formApi.reset(value) },
+            ),
     });
 
     return (
@@ -53,7 +56,7 @@ export function PersonalInfoSection({ name }: { name: string }) {
                 }}
             >
                 <FieldGroup>
-                    <form.Field name="body.name">
+                    <form.Field name="name">
                         {(field) => {
                             const errors = field.state.meta
                                 .errors as FieldErrors;

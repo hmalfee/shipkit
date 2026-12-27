@@ -3,17 +3,12 @@ packages:
     - packages/*
     - tooling/*
 catalog:
-    # Tanstack Query packages
-    '@tanstack/react-query': ^5.60.5
-    '@tanstack/react-query-devtools': ^5.60.5
-
     # React packages
     react: ^19.2.3
     react-dom: ^19.2.3
     '@types/react': ^19.2.10
     '@types/react-dom': ^19.2.3
 
-    '@orpc/server': ^1.14.3
     '@opentelemetry/api': ^1.9.1
     dotenv: ^17.2.2
     lucide-react: ^0.546.0

@@ -6,23 +6,14 @@ import base, {
 
 export default defineConfig({
     extends: [base],
-    jsPlugins: [{ name: 'shipkit-auth', specifier: '@shipkit/auth/eslint' }],
+    jsPlugins: [
+        { name: 'shipkit-auth', specifier: '@shipkit/auth/eslint' },
+        { name: 'shipkit-rpc', specifier: '@shipkit/rpc/eslint' },
+    ],
     overrides: [
         {
             files: ['src/**/*.ts'],
             rules: {
-                'eslint-js/no-restricted-imports': [
-                    'error',
-                    {
-                        patterns: [
-                            {
-                                group: ['@orpc/*'],
-                                message:
-                                    'apps/server must not import @orpc directly. Use @shipkit/orpc-utils instead.',
-                            },
-                        ],
-                    },
-                ],
                 'shipkit-auth/no-direct-auth-tables': [
                     'error',
                     {
@@ -43,16 +34,7 @@ export default defineConfig({
         {
             files: ['src/api/router/**/*.ts'],
             rules: {
-                'eslint-js/no-restricted-syntax': [
-                    'error',
-                    ...defaultNoRestrictedSyntaxRules,
-                    {
-                        selector:
-                            "ThrowStatement:not([argument.callee.object.name='errors'])",
-                        message:
-                            "Do not throw errors directly. Use the 'errors' object from the handler context ({ context, input, errors }) instead.",
-                    },
-                ],
+                'shipkit-rpc/no-direct-throw': 'error',
             },
         },
     ],

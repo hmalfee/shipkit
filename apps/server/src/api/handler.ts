@@ -3,8 +3,9 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { createDb } from '@shipkit/db/pg';
 import * as publicSchema from '@shipkit/db/pg/schema/public';
 import { createRedisClient } from '@shipkit/db/redis';
-import { createFetchHandler } from '@shipkit/orpc-utils/server';
+import { createFetchHandler } from '@shipkit/rpc/server';
 import { logger } from '@shipkit/telemetry/logger';
+import { setActiveRouteTemplate } from '@shipkit/telemetry/node';
 
 import { env } from '@/env';
 
@@ -20,14 +21,19 @@ const redis = createRedisClient(env.REDIS_URL, {
     debug: env.NODE_ENV === 'development',
 });
 const handler = await createFetchHandler(appRouter, {
-    logger,
     docs:
         env.NODE_ENV === 'development'
             ? { title: 'shipkit API', version: '1.0.0' }
             : undefined,
+    onRouteMatched: ({ path }) => setActiveRouteTemplate(path),
+    onError: ({ cause, isInternal, path, context }) => {
+        if (isInternal) {
+            context.logger.error('[RPC] {path} failed', { path, error: cause });
+        }
+    },
 });
 
-export const orpc = (): MiddlewareHandler => async (c) => {
+export const rpc = (): MiddlewareHandler => async (c) => {
     const resHeaders = new Headers();
     const response = await handler.handle(c.req.raw, {
         reqHeaders: c.req.raw.headers,

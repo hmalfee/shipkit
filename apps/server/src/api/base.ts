@@ -1,25 +1,20 @@
-import { createAuth } from '@shipkit/auth';
-import { authErrorHandler } from '@shipkit/auth/orpc';
+import { AuthError, createAuth } from '@shipkit/auth';
 import { accounts, users } from '@shipkit/db/pg/schema/auth';
 import {
     createContextGuard,
     createDefineRouter,
     createImplementer,
-} from '@shipkit/orpc-utils/server';
-import {
-    routeLogging,
-    simulateLatency,
-} from '@shipkit/orpc-utils/server/middlewares';
-import { createRateLimit } from '@shipkit/orpc-utils/server/rate-limit';
-import { contract } from '@shipkit/shared/orpc-contract';
-import { captureORPCTemplate } from '@shipkit/telemetry/node/orpc';
+} from '@shipkit/rpc/server';
+import { routeLogging, simulateLatency } from '@shipkit/rpc/server/middlewares';
+import { createRateLimit } from '@shipkit/rpc/server/rate-limit';
+import { contract } from '@shipkit/shared/contract';
 
 import { env } from '@/env';
 
 import type { Database } from '@shipkit/db/pg';
 import type * as publicSchema from '@shipkit/db/pg/schema/public';
 import type { Redis } from '@shipkit/db/redis';
-import type { ContextFromProcedures } from '@shipkit/orpc-utils/server';
+import type { ContextFromProcedures } from '@shipkit/rpc/server';
 import type { Logger } from '@shipkit/telemetry/logger';
 
 import { authConfig } from './auth.config';
@@ -37,9 +32,8 @@ type Context = {
 /** The contract bound to this app's context. Used to assemble the root router. */
 export const implementer = createImplementer<Context>()(contract);
 
-/** Every procedure in the contract, with tracing, logging, latency and session applied. */
+/** Every procedure in the contract, with logging, latency and session applied. */
 const procedures = implementer
-    .use(captureORPCTemplate)
     .use(
         routeLogging({
             logSuccess: env.NODE_ENV === 'development',
@@ -47,7 +41,27 @@ const procedures = implementer
         }),
     )
     .use(simulateLatency({ enabled: env.NODE_ENV === 'development' }))
-    .use(authErrorHandler)
+    // Maps AuthError to the matched route's contract error builder (preserving cause for logs).
+    // Unmatched statuses re-throw untouched so they surface and log as 500s.
+    .use(async ({ next, errors }) => {
+        try {
+            return await next();
+        } catch (err) {
+            if (
+                err instanceof AuthError &&
+                err.status !== 'INTERNAL_SERVER_ERROR' &&
+                Object.hasOwn(errors, err.status)
+            ) {
+                const builder = Reflect.get(errors, err.status) as
+                    | ((opts: { message: string; cause: unknown }) => unknown)
+                    | undefined;
+                if (typeof builder === 'function') {
+                    throw builder({ message: err.message, cause: err });
+                }
+            }
+            throw err;
+        }
+    })
     .use(async ({ context, next }) => {
         const auth = createAuth({
             headers: {

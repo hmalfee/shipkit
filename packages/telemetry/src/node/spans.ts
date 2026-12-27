@@ -39,16 +39,17 @@ export function startSpan<T>(
 const routeTemplates = new WeakMap<Span, string>();
 
 /**
- * Associates an abstract route template (e.g. `/todo/{id}`) with an active span.
- * Used by RPC frameworks (oRPC, tRPC, etc.) to pass the template to a telemetry middleware.
+ * Associates an abstract route template (e.g. `/todo/{id}`) with the currently active span, if any.
+ * Used by RPC frameworks/middlewares to pass the template to telemetry.
  */
-export function setRouteTemplate(span: Span, template: string) {
-    routeTemplates.set(span, template);
+export function setActiveRouteTemplate(template: string) {
+    const span = trace.getActiveSpan();
+    if (span) routeTemplates.set(span, template);
 }
 
 /**
- * Retrieves the abstract route template associated with a span. Set by `setRouteTemplate()`.
- * Used by RPC middlewares (oRPC, tRPC, etc.) to pass the template to telemetry middlewares.
+ * Retrieves the abstract route template associated with a span. Set by `setActiveRouteTemplate()`.
+ * Used by RPC middlewares to pass the template to telemetry middlewares.
  */
 export function getRouteTemplate(span: Span): string | undefined {
     return routeTemplates.get(span);

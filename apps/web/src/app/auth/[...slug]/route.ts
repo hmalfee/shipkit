@@ -1,8 +1,8 @@
 import { OAUTH_POPUP_CALLBACK_PATH } from '@shipkit/shared/constants';
+import { contract } from '@shipkit/shared/contract';
 import { createCatchAllRouter } from '@shipkit/shared/next/catch-all';
 import { createProxyHandler } from '@shipkit/shared/next/proxy-handler';
 import { createOAuthPopupHandler } from '@shipkit/shared/oauth-popup/next';
-import { contract } from '@shipkit/shared/orpc-contract';
 
 import { env } from '@/env';
 
@@ -13,8 +13,8 @@ export const dynamic = 'force-dynamic';
 // Redirect proxies so transactional emails can use the main domain
 // instead of the backend's domain/subdomain.
 const proxiedRoutes = [
-    contract.auth.email.verify.magicLink['~orpc'].route,
-    contract.auth.oauth.callback['~orpc'].route,
+    contract.auth.email.verify.magicLink,
+    contract.auth.oauth.callback,
 ];
 
 const handler = createProxyHandler(env.INTERNAL_SERVER_URL);
@@ -27,11 +27,7 @@ const endpoints: Routers = {
 };
 
 for (const { path, method } of proxiedRoutes) {
-    if (!path || !method) {
-        continue;
-    }
-
-    // oRPC routes can have path parameters (e.g. /users/{id}/settings), but
+    // RPC routes can have path parameters (e.g. /users/{id}/settings), but
     // Next.js catch-all routes don't support them. So we just remove the first
     // path parameter and everything after it with a wildcard.
     // e.g. /oauth/callback/{provider} -> /oauth/callback/*

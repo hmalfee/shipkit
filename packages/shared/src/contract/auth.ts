@@ -1,6 +1,6 @@
 import z from 'zod';
 
-import { group, route } from '@shipkit/orpc-utils/contract';
+import { group, route } from '@shipkit/rpc/contract';
 import { OAUTH_PROVIDER_IDS, OTP_LENGTH } from '@shipkit/shared/constants';
 
 const UserSchema = z.object({

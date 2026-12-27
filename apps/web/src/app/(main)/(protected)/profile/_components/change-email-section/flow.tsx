@@ -91,12 +91,12 @@ export function useChangeEmailFlow(email: string) {
         onOpenChange,
         confirmation: {
             email,
-            send: () => sendConf.mutate(undefined),
+            send: () => sendConf.mutate(),
             submit: (otp: string) => submitConf.mutate({ body: { otp } }),
             isSending: sendConf.isPending,
             isSubmitting: submitConf.isPending,
             cooldown: confCooldown,
-            schema: confirmation.submit.inputSchema,
+            schema: confirmation.submit.schema.body,
             isLastCode: false,
         },
         verification: {
@@ -108,8 +108,8 @@ export function useChangeEmailFlow(email: string) {
             isSending: sendVerif.isPending,
             isSubmitting: submitVerif.isPending,
             cooldown: verifCooldown,
-            schema: verification.submit.inputSchema,
-            newEmailSchema: verification.send.inputSchema,
+            schema: verification.submit.schema.body,
+            newEmailSchema: verification.send.schema.body,
             isLastCode,
             changeAddress: () =>
                 isLastCode ? goToStart(true) : setStep('newEmail'),

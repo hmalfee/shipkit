@@ -12,21 +12,24 @@ import { api, useUtils } from '@/lib/api/client';
 function AddTodoForm() {
     const utils = useUtils();
 
-    const { useMutation, inputSchema } = api.todo.create;
+    const { useMutation, schema } = api.todo.create;
 
     const create = useMutation({
         onSuccess: () => utils.todo.list.invalidateQuery(),
     });
 
     const form = useForm({
-        defaultValues: { body: { title: '' } },
+        defaultValues: { title: '' },
         validators: {
-            onChange: inputSchema,
+            onChange: schema.body,
         },
         onSubmit: async ({ value }) => {
-            create.mutate(value, {
-                onSuccess: () => form.reset(),
-            });
+            create.mutate(
+                { body: value },
+                {
+                    onSuccess: () => form.reset(),
+                },
+            );
         },
     });
 
@@ -47,7 +50,7 @@ function AddTodoForm() {
             >
                 {({ canSubmit, isPending }) => (
                     <>
-                        <form.Field name="body.title">
+                        <form.Field name="title">
                             {(field) => (
                                 <Field className="flex-1">
                                     <Input
@@ -199,7 +202,7 @@ export default function TodoList() {
     const utils = useUtils();
     const { useQuery } = api.todo.list;
     const { data, isLoading } = useQuery();
-    const todos = data?.body ?? [];
+    const todos = data ?? [];
     const invalidate = () => utils.todo.list.invalidateQuery();
 
     return (

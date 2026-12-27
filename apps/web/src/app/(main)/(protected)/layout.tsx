@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
-import { rpc } from '@/lib/api/rpc';
+import { ssr } from '@/lib/api/ssr';
 import { REDIRECT_PARAM } from '@/lib/constants';
 import { sanitizeRedirect } from '@/lib/utils';
 
@@ -17,9 +17,9 @@ import type { Route } from 'next';
 export default async function ProtectedLayout({
     children,
 }: Readonly<{ children: React.ReactNode }>) {
-    const user = await rpc.auth.me();
+    const user = await ssr.auth.me.query();
 
-    if (!user.body) {
+    if (!user) {
         // x-pathname is set by the proxy.ts, which runs before this layout
         const redirectPath = sanitizeRedirect(
             (await headers()).get('x-pathname'),

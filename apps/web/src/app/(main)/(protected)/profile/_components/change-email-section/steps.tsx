@@ -169,13 +169,13 @@ export function OtpStep({ stage }: { stage: OtpStage }) {
     const displayEmail = stage === 'confirmation' ? maskEmail(email) : email;
 
     const form = useForm({
-        defaultValues: { body: { otp: '' } },
+        defaultValues: { otp: '' },
         validationLogic: revalidateLogic({
             mode: 'submit',
             modeAfterSubmission: 'change',
         }),
         validators: { onDynamic: schema },
-        onSubmit: ({ value }) => submit(value.body.otp),
+        onSubmit: ({ value }) => submit(value.otp),
     });
 
     return (
@@ -195,7 +195,7 @@ export function OtpStep({ stage }: { stage: OtpStage }) {
                 }}
             >
                 <FieldGroup>
-                    <form.Field name="body.otp">
+                    <form.Field name="otp">
                         {(field) => {
                             const errors = field.state.meta
                                 .errors as FieldErrors;
@@ -305,13 +305,13 @@ export function NewEmailStep() {
     const flow = useFlow();
     const resource = flow.verification;
     const form = useForm({
-        defaultValues: { body: { newEmail: resource.email } },
+        defaultValues: { newEmail: resource.email },
         validationLogic: revalidateLogic({
             mode: 'submit',
             modeAfterSubmission: 'change',
         }),
         validators: { onDynamic: resource.newEmailSchema },
-        onSubmit: ({ value }) => resource.sendTo(value.body.newEmail),
+        onSubmit: ({ value }) => resource.sendTo(value.newEmail),
     });
 
     return (
@@ -331,7 +331,7 @@ export function NewEmailStep() {
                 }}
             >
                 <FieldGroup>
-                    <form.Field name="body.newEmail">
+                    <form.Field name="newEmail">
                         {(field) => {
                             const errors = field.state.meta
                                 .errors as FieldErrors;

@@ -7,7 +7,7 @@ export default async function MainLayout({
     children: React.ReactNode;
 }>) {
     // all pages under this layout will be dynamic because of this prefetch
-    await ssr.auth.me.prefetchQuery();
+    await ssr.auth.me.prefetch();
 
     return (
         <div className="grid h-svh grid-rows-[auto_1fr]">

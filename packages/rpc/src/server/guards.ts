@@ -1,4 +1,6 @@
-import type { CommonORPCErrorCode } from '@orpc/client';
+import type { COMMON_ERROR_STATUSES } from '@orpc/client';
+
+type CommonErrorCode = keyof typeof COMMON_ERROR_STATUSES;
 
 export type ErrorFactory = (options?: { message?: string }) => Error;
 
@@ -57,7 +59,7 @@ export type GuardMeta = {
 export type ContextGuard<
     TContext extends object,
     K extends PropertyKey,
-    E extends CommonORPCErrorCode,
+    E extends CommonErrorCode,
     TNegate extends boolean,
 > = {
     <O extends { context: TContext; errors: Record<E, ErrorFactory> }, R>(
@@ -119,7 +121,7 @@ export type GuardedOpts<O, G> = O extends { context: object }
 export function createContextGuard<TContext extends object>(): {
     <
         K extends FalsyableKeys<TContext> & string,
-        E extends CommonORPCErrorCode,
+        E extends CommonErrorCode,
     >(config: {
         key: K;
         error: E;
@@ -128,7 +130,7 @@ export function createContextGuard<TContext extends object>(): {
     }): ContextGuard<TContext, K, E, true>;
     <
         K extends FalsyableKeys<TContext> & string,
-        E extends CommonORPCErrorCode,
+        E extends CommonErrorCode,
     >(config: {
         key: K;
         check?: (
@@ -141,7 +143,7 @@ export function createContextGuard<TContext extends object>(): {
 } {
     return (<
         K extends FalsyableKeys<TContext> & string,
-        E extends CommonORPCErrorCode,
+        E extends CommonErrorCode,
     >(config: {
         key: K;
         check?: (

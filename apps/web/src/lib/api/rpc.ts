@@ -1,5 +1,5 @@
-import { createFetchClient } from '@shipkit/orpc-utils/query';
-import { contract } from '@shipkit/shared/orpc-contract';
+import { createFetchClient } from '@shipkit/rpc/client';
+import { contract } from '@shipkit/shared/contract';
 
 import { env } from '@/env';
 
@@ -13,9 +13,10 @@ const isServer = typeof window === 'undefined';
  * incoming request's cookies, in the browser it calls `NEXT_PUBLIC_SERVER_URL`
  * with `credentials: 'include'`.
  *
- * On the server, query calls (GET) go through Next.js's fetch memoization, so
- * the same query can be called multiple times within a single render without
- * triggering multiple HTTP requests.
+ * On the server, direct query calls (GET) go through Next.js's automatic
+ * fetch memoization during a single render (requests with an `AbortSignal`,
+ * such as `ssr.*.query()` / `ssr.*.prefetch()`, skip it and rely on the
+ * React Query cache instead).
  */
 export const rpc = createFetchClient(contract, {
     url: isServer ? env.INTERNAL_SERVER_URL : env.NEXT_PUBLIC_SERVER_URL,

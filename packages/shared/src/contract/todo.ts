@@ -1,6 +1,6 @@
 import z from 'zod';
 
-import { group, route } from '@shipkit/orpc-utils/contract';
+import { group, route } from '@shipkit/rpc/contract';
 
 const TodoSchema = z.object({
     id: z.uuid(),

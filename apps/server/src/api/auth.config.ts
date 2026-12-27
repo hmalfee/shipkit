@@ -5,7 +5,7 @@ import {
     OTP_LENGTH,
     OTP_RESEND_COOLDOWN_SECONDS,
 } from '@shipkit/shared/constants';
-import { contract } from '@shipkit/shared/orpc-contract';
+import { contract } from '@shipkit/shared/contract';
 import { logger } from '@shipkit/telemetry/logger';
 
 import { env } from '@/env';
@@ -23,8 +23,7 @@ const smtpConfig = {
     from: env.TRANSACTIONAL_SENDER!,
 };
 
-const verifyMagicLinkPath =
-    contract.auth.email.verify.magicLink['~orpc'].route.path;
+const verifyMagicLinkPath = contract.auth.email.verify.magicLink.path;
 
 // Instead of the raw server URL, we use the main app's domain in transactional emails so that
 // users see a familiar domain instead of a backend subdomain.
@@ -151,7 +150,7 @@ export const authConfig: CreateAuthContext['config'] = {
     cookieDomain,
     oauth: {
         redirectURITemplate:
-            `${env.WEB_URL}${contract.auth.oauth.callback['~orpc'].route.path}` as `${string}{${string}}${string}`,
+            `${env.WEB_URL}${contract.auth.oauth.callback.path}` as `${string}{${string}}${string}`,
         // @see [OAuth Popup Flow] Configures the backend to redirect the user to the frontend callback page upon successful authentication.
         callbackURL: `${env.WEB_URL}${OAUTH_POPUP_CALLBACK_PATH}`,
         google: {

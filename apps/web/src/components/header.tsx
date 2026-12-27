@@ -1,6 +1,5 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
 import { LogOutIcon, UserIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -33,14 +32,14 @@ import {
     DropdownMenuTrigger,
 } from '@shipkit/ui/components/dropdown-menu';
 
-import { api } from '@/lib/api/client';
+import { api, useUtils } from '@/lib/api/client';
 import { getInitials } from '@/lib/utils';
 
 import { ModeToggle } from './mode-toggle';
 
 export default function Header() {
-    const { data } = api.auth.me.useQuery();
-    const queryClient = useQueryClient();
+    const { data: user } = api.auth.me.useQuery();
+    const utils = useUtils();
     const router = useRouter();
     const [logoutOpen, setLogoutOpen] = useState(false);
     const [isNavigating, startNavigation] = useTransition();
@@ -48,7 +47,17 @@ export default function Header() {
     const signOut = api.auth.signOut.useMutation({
         onSuccess: () => {
             toast.success('Signed out');
-            queryClient.clear();
+
+            // Equivalent of a full cache clear without removing auth.me:
+            // Header stays mounted across the soft nav, so removing auth.me would trigger a
+            // redundant client refetch alongside /auth's SSR check. Setting null triggers
+            // AuthIdentitySync (`syncIdentity`) via `status === 'success'`, and `updatedAt: 0`
+            // won't refetch under staleTime: Infinity while letting any later SSR hydrate win.
+            void utils.cancelQueries();
+            utils.auth.me.setData(null, { updatedAt: 0 });
+            utils.removeQueries({ except: ['auth.me'] });
+            utils.clearMutations();
+
             // isNavigating stays true until the new route commits, and the
             // close below commits together with it
             startNavigation(() => {
@@ -62,8 +71,6 @@ export default function Header() {
     });
 
     const isSigningOut = signOut.isPending || isNavigating;
-
-    const user = data?.body;
 
     return (
         <div>
@@ -141,7 +148,7 @@ export default function Header() {
                                 </AlertDialogCancel>
                                 <AlertDialogAction
                                     variant="destructive"
-                                    onClick={() => signOut.mutate(undefined)}
+                                    onClick={() => signOut.mutate()}
                                     disabled={isSigningOut}
                                 >
                                     {isSigningOut ? 'Logging out…' : 'Logout'}

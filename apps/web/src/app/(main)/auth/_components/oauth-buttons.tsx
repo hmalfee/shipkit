@@ -107,7 +107,7 @@ export function OAuthButtons() {
                     .mutateAsync({
                         params: { provider },
                     })
-                    .then((data) => data.body.url),
+                    .then((data) => data.url),
             POPUP_SIZES.compact,
         );
 

@@ -56,4 +56,21 @@ export function initPostHogWebAnalytics({
     });
 }
 
+/**
+ * Syncs the current user's distinct id to PostHog.
+ * Pass `null`/`undefined` to reset an identified session.
+ */
+export function syncIdentity(distinctId: string | null | undefined) {
+    const currentDistinctId = posthog.get_distinct_id();
+
+    if (distinctId) {
+        if (currentDistinctId !== distinctId) {
+            if (posthog._isIdentified()) posthog.reset();
+            posthog.identify(distinctId);
+        }
+    } else if (posthog._isIdentified()) {
+        posthog.reset();
+    }
+}
+
 export { posthog };

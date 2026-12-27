@@ -50,14 +50,10 @@
         "@types/better-sqlite3": "^7"
     },
     "peerDependencies": {
-        "@orpc/server": "catalog:",
         "hono": ">=4.0.0",
         "next": "catalog:"
     },
     "peerDependenciesMeta": {
-        "@orpc/server": {
-            "optional": true
-        },
         "hono": {
             "optional": true
         },

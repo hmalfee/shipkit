@@ -1,4 +1,4 @@
-import { defineContract } from '@shipkit/orpc-utils/contract';
+import { defineContract } from '@shipkit/rpc/contract';
 
 import { auth } from './auth';
 import { todo } from './todo';

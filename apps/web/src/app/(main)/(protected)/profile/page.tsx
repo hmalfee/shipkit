@@ -9,8 +9,7 @@ import { ChangeEmailSection } from './_components/change-email-section';
 import { PersonalInfoSection } from './_components/personal-info-section';
 
 export default function ProfilePage() {
-    const { data, isPending } = api.auth.me.useQuery();
-    const user = data?.body;
+    const { data: user, isPending } = api.auth.me.useQuery();
 
     if (isPending || !user) {
         return (

@@ -1,4 +1,5 @@
-import type { AnyContractRouter } from '@orpc/contract';
+import type { RouterContract } from '@orpc/contract';
+import type { AnyPublicContract } from '../contract/router';
 import type { GuardedOpts, GuardMeta } from './guards';
 
 type AnyFn = (...args: never[]) => unknown;
@@ -58,9 +59,13 @@ type Exact<T, S> = unknown extends S
 // from the contract here.
 type HandlerFn<B> = B extends { handler: (fn: infer F) => unknown } ? F : never;
 type HandlerOpts<B> =
-    HandlerFn<B> extends (opts: infer O) => unknown ? O : never;
+    HandlerFn<B> extends (opts: infer O, ...rest: never[]) => unknown
+        ? O
+        : never;
 type HandlerOutput<B> =
-    HandlerFn<B> extends (opts: never) => infer R ? Awaited<R> : never;
+    HandlerFn<B> extends (opts: never, ...rest: never[]) => infer R
+        ? Awaited<R>
+        : never;
 type HandlerReturn<B> = B extends { handler: (fn: never) => infer Ret }
     ? Ret
     : never;
@@ -74,12 +79,23 @@ type ChildKeys<B> = {
 
 type ChildOf<B, K> = K extends keyof B ? B[K] : never;
 
-/** Plain-function version of every procedure under a builder node. `G` narrows the options. */
-type HandlerTree<B, G = undefined> = B extends { handler: AnyFn }
+type GuardEntry = { meta: GuardMeta };
+
+type ApplyGuards<O, Gs extends readonly GuardEntry[]> = Gs extends readonly [
+    infer First extends GuardEntry,
+    ...infer Rest extends readonly GuardEntry[],
+]
+    ? ApplyGuards<GuardedOpts<O, First>, Rest>
+    : O;
+
+/** Plain-function version of every procedure under a builder node. `Gs` narrows the options in order. */
+type HandlerTree<B, Gs extends readonly GuardEntry[] = []> = B extends {
+    handler: AnyFn;
+}
     ? (
-          opts: GuardedOpts<HandlerOpts<B>, G>,
+          opts: ApplyGuards<HandlerOpts<B>, Gs>,
       ) => Promise<PadVariants<HandlerOutput<B>>>
-    : { [K in ChildKeys<B>]: HandlerTree<B[K], G> };
+    : { [K in ChildKeys<B>]: HandlerTree<B[K], Gs> };
 
 /** Exact-return check applied across the tree. Unknown keys become `never`. */
 type ExactTree<H, B> = B extends { handler: AnyFn }
@@ -129,21 +145,34 @@ type GuardCheck<B, G, P extends string> = G extends {
           ]
     : [];
 
-type DefineChecks<T, B, G, P extends string> =
-    ExactCheck<T, B> extends [] ? GuardCheck<B, G, P> : ExactCheck<T, B>;
+type GuardChecks<
+    B,
+    Gs extends readonly GuardEntry[],
+    P extends string,
+> = Gs extends readonly [
+    infer First extends GuardEntry,
+    ...infer Rest extends readonly GuardEntry[],
+]
+    ? GuardCheck<B, First, P> extends []
+        ? GuardChecks<B, Rest, P>
+        : GuardCheck<B, First, P>
+    : [];
+
+type DefineChecks<T, B, Gs extends readonly GuardEntry[], P extends string> =
+    ExactCheck<T, B> extends [] ? GuardChecks<B, Gs, P> : ExactCheck<T, B>;
 
 // Type-only. Lets `createGuardedRouter` recover `B` from a definer, since `B`
 // can't be inferred from the mapped type itself. Never exists at runtime.
 declare const builderType: unique symbol;
 
 /** One definer per top-level contract group: `defineRouter.auth({ ... })`. */
-type DefineRouter<B, G = undefined> = {
-    [K in ChildKeys<B>]: <T extends HandlerTree<ChildOf<B, K>, G>>(
+type DefineRouter<B, Gs extends readonly GuardEntry[] = []> = {
+    [K in ChildKeys<B>]: <T extends HandlerTree<ChildOf<B, K>, Gs>>(
         // ExactTree is deliberately not intersected into the handlers parameter.
         // An intersection or conditional there stops TypeScript inferring a wrapper's
         // generics from the handler position, and someone will try to "simplify" it back otherwise.
         handlers: T,
-        ...check: DefineChecks<T, ChildOf<B, K>, G, K & string>
+        ...check: DefineChecks<T, ChildOf<B, K>, Gs, K & string>
     ) => BoundRouter<ChildOf<B, K>>;
 } & { readonly [builderType]?: B };
 
@@ -180,20 +209,16 @@ function bindHandlers(
 ): unknown {
     const at = path.join('.');
     if (node == null) {
-        throw new Error(`[orpc-utils] "${at}" is not in the contract`);
+        throw new Error(`[rpc] "${at}" is not in the contract`);
     }
     if (typeof handlers === 'function') {
         if (!isProcedure(node)) {
-            throw new Error(
-                `[orpc-utils] "${at}" is a router, expected an object`,
-            );
+            throw new Error(`[rpc] "${at}" is a router, expected an object`);
         }
         return node.handler(handlers); // method call keeps `this`
     }
     if (isProcedure(node)) {
-        throw new Error(
-            `[orpc-utils] "${at}" is a procedure, expected a function`,
-        );
+        throw new Error(`[rpc] "${at}" is a procedure, expected a function`);
     }
     return Object.fromEntries(
         Object.entries(handlers).map(([k, h]) => [
@@ -216,7 +241,7 @@ function bindHandlers(
  * the middleware chain.
  */
 export function createDefineRouter<B extends object>(
-    contract: AnyContractRouter,
+    contract: AnyPublicContract | RouterContract,
     builder: B,
 ): DefineRouter<B> {
     return Object.fromEntries(
@@ -243,16 +268,21 @@ function wrapHandlers(
 
 /**
  * Applies a guard (from `createContextGuard`) to every handler of an existing
- * definer. Handlers receive the narrowed context, and every procedure's
- * contract must declare the guard's error code, or the call fails to compile.
+ * definer. Can be stacked: outer guards run first, and every procedure's
+ * contract must declare every stacked guard's error code.
  *
  * @example
  * export const defineAuthedRouter = createGuardedRouter(defineRouter, authed);
+ * export const defineAdminRouter = createGuardedRouter(defineAuthedRouter, requireAdmin);
  */
 export function createGuardedRouter<
     B extends object,
-    G extends { meta: GuardMeta },
->(base: DefineRouter<B>, guard: G): DefineRouter<B, G> {
+    TPrev extends readonly GuardEntry[],
+    G extends GuardEntry,
+>(
+    base: DefineRouter<B, TPrev>,
+    guard: G,
+): DefineRouter<B, readonly [...TPrev, G]> {
     const wrap = guard as unknown as (fn: AnyFn) => AnyFn;
     return Object.fromEntries(
         Object.entries(base).map(([group, define]) => [
@@ -262,5 +292,5 @@ export function createGuardedRouter<
                     wrapHandlers(handlers, wrap),
                 ),
         ]),
-    ) as unknown as DefineRouter<B, G>;
+    ) as unknown as DefineRouter<B, readonly [...TPrev, G]>;
 }

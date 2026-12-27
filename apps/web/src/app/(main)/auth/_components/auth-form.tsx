@@ -62,7 +62,7 @@ function EmailStage({
     onSent: (email: string) => void;
 }) {
     const redirectPath = useAuthRedirect();
-    const { useMutation, inputSchema } = api.auth.email.signIn;
+    const { useMutation, schema } = api.auth.email.signIn;
     const signIn = useMutation({
         onSuccess: (data, vars) => {
             toast.success(
@@ -77,18 +77,18 @@ function EmailStage({
         countdown.isActive && throttledEmail === email.trim().toLowerCase();
 
     const form = useForm({
-        defaultValues: { body: { email: '' } },
+        defaultValues: { email: '' },
         validationLogic: revalidateLogic({
             mode: 'submit',
             modeAfterSubmission: 'change',
         }),
-        validators: { onDynamic: inputSchema },
+        validators: { onDynamic: schema.body },
         onSubmit: async ({ value }) => {
             // Defensive: the button is disabled, but never fire while throttled
             // (e.g. a stale closure or programmatic submit).
-            if (isThrottledFor(value.body.email)) return;
+            if (isThrottledFor(value.email)) return;
             signIn.mutate({
-                body: { ...value.body, callbackURL: redirectPath },
+                body: { ...value, callbackURL: redirectPath },
             });
         },
     });
@@ -105,7 +105,7 @@ function EmailStage({
             <form.Subscribe
                 selector={(state) => ({
                     canSubmit: state.canSubmit,
-                    email: state.values.body.email,
+                    email: state.values.email,
                     isPending: signIn.isPending,
                 })}
             >
@@ -124,7 +124,7 @@ function EmailStage({
 
                     return (
                         <>
-                            <form.Field name="body.email">
+                            <form.Field name="email">
                                 {(field) => (
                                     <Field
                                         data-invalid={
@@ -211,7 +211,7 @@ function OtpStage({
         },
     });
 
-    const { useMutation, inputSchema } = api.auth.email.verify.otp;
+    const { useMutation, schema } = api.auth.email.verify.otp;
     const verifyOtp = useMutation({
         onSuccess: () => {
             void utils.auth.me.invalidateQuery();
@@ -220,14 +220,14 @@ function OtpStage({
     });
 
     const form = useForm({
-        defaultValues: { body: { email, otp: '' } },
+        defaultValues: { email, otp: '' },
         validationLogic: revalidateLogic({
             mode: 'submit',
             modeAfterSubmission: 'change',
         }),
-        validators: { onDynamic: inputSchema },
+        validators: { onDynamic: schema.body },
         onSubmit: async ({ value }) => {
-            verifyOtp.mutate(value);
+            verifyOtp.mutate({ body: value });
         },
     });
 
@@ -262,7 +262,7 @@ function OtpStage({
             >
                 {({ canSubmit }) => (
                     <>
-                        <form.Field name="body.otp">
+                        <form.Field name="otp">
                             {(field) => (
                                 <Field
                                     data-invalid={

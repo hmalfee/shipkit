@@ -27,7 +27,7 @@ const warnThrottled = (logger: Logger, key: string, message: string) => {
     const now = Date.now();
     if (now - (lastWarnAt.get(key) ?? 0) < WARN_INTERVAL_MS) return;
     lastWarnAt.set(key, now);
-    logger.warn(message);
+    logger.warn?.(message);
 };
 
 const parseTrusted = (entry: string): Cidr => {

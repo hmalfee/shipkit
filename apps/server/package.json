@@ -16,7 +16,7 @@
         "@shipkit/db": "workspace:*",
         "@shipkit/email": "workspace:*",
         "@shipkit/env": "workspace:*",
-        "@shipkit/orpc-utils": "workspace:*",
+        "@shipkit/rpc": "workspace:*",
         "@shipkit/telemetry": "workspace:*",
         "hono": "^4.8.2"
     },

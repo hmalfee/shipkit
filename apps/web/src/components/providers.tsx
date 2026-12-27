@@ -1,9 +1,9 @@
 'use client';
 
-import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { useState } from 'react';
 
-import { QueryIdentitySync } from '@shipkit/posthog/react';
+import { syncIdentity } from '@shipkit/posthog';
+import { QueryDevtools } from '@shipkit/rpc/react/devtools';
 import { Toaster } from '@shipkit/ui/components/sonner';
 import { TooltipProvider } from '@shipkit/ui/components/tooltip';
 
@@ -12,16 +12,17 @@ import { createQueryClient } from '@/lib/api/query-client';
 
 import { ThemeProvider } from './theme-provider';
 
+function AuthIdentitySync() {
+    api.auth.me.useSubscribe((user) => syncIdentity(user?.id));
+    return null;
+}
+
 export default function Providers({ children }: { children: React.ReactNode }) {
     const [queryClient] = useState(() => createQueryClient());
-    const { $inferOutput, queryKey } = api.auth.me;
 
     return (
         <APIProvider queryClient={queryClient}>
-            <QueryIdentitySync<typeof $inferOutput>
-                queryKey={queryKey()}
-                identifierAccessor="body.id"
-            />
+            <AuthIdentitySync />
             <ThemeProvider
                 attribute="class"
                 defaultTheme="system"
@@ -31,7 +32,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
                 <TooltipProvider>{children}</TooltipProvider>
                 <Toaster richColors />
             </ThemeProvider>
-            <ReactQueryDevtools initialIsOpen={false} />
+            <QueryDevtools initialIsOpen={false} />
         </APIProvider>
     );
 }

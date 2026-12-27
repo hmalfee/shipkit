@@ -23,9 +23,7 @@ export function ChangeEmailSection({
     status,
 }: {
     email: string;
-    status: NonNullable<
-        (typeof api.auth.me.$inferOutput)['body']
-    >['changeEmailStatus'];
+    status: NonNullable<typeof api.auth.me.$inferOutput>['changeEmailStatus'];
 }) {
     const flow = useChangeEmailFlow(email);
     const [now, setNow] = useState(() => Date.now());

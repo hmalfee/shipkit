@@ -1,6 +1,6 @@
 import { and, desc, eq, pickColumns } from '@shipkit/db/pg';
 import { todos } from '@shipkit/db/pg/schema/public';
-import { createGuardedRouter } from '@shipkit/orpc-utils/server';
+import { createGuardedRouter } from '@shipkit/rpc/server';
 
 import { authed, defineRouter } from '../base';
 

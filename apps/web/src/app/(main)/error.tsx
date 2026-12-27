@@ -1,6 +1,5 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
 import { Loader } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useTransition } from 'react';
@@ -8,6 +7,7 @@ import { useEffect, useRef, useTransition } from 'react';
 import { logger } from '@shipkit/telemetry/logger';
 import { Button } from '@shipkit/ui/components/button';
 
+import { useUtils } from '@/lib/api/client';
 import { isOffline, isServerDown } from '@/lib/api/query-client';
 
 export default function Error({
@@ -18,8 +18,7 @@ export default function Error({
     reset: () => void;
 }) {
     const router = useRouter();
-    // returns the current query client instance within the provider
-    const queryClient = useQueryClient();
+    const utils = useUtils();
     const [isPending, startTransition] = useTransition();
     const offline = isOffline(error);
     const serverDown = isServerDown(error);
@@ -52,7 +51,7 @@ export default function Error({
             <Button
                 onClick={() => {
                     startTransition(() => {
-                        void queryClient.resetQueries();
+                        void utils.resetQueries();
                         router.refresh();
                         reset();
                     });

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-import { rpc } from '@/lib/api/rpc';
+import { ssr } from '@/lib/api/ssr';
 import { REDIRECT_PARAM } from '@/lib/constants';
 import { sanitizeRedirect } from '@/lib/utils';
 
@@ -18,8 +18,8 @@ export default async function AuthPage({
     // Already signed in? Skip the form. This also fires after a successful
     // OAuth popup flow, since the opener reloads this same `/auth?next=...`
     // URL once the popup posts back a success message.
-    const user = await rpc.auth.me();
-    if (user.body) {
+    const user = await ssr.auth.me.query();
+    if (user) {
         redirect(redirectPath);
     }
 

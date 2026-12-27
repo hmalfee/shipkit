@@ -3,7 +3,6 @@
     "type": "module",
     "exports": {
         ".": "./src/index.ts",
-        "./orpc": "./src/orpc.ts",
         "./email-validation": "./src/email-validation.ts",
         "./eslint": "./src/eslint.ts"
     },
@@ -21,12 +20,6 @@
         "typescript": "catalog:"
     },
     "peerDependencies": {
-        "@orpc/server": "catalog:",
         "drizzle-orm": "^0.45.1"
-    },
-    "peerDependenciesMeta": {
-        "@orpc/server": {
-            "optional": true
-        }
     }
 }

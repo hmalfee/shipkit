@@ -6,20 +6,18 @@ import { ALLOWED_HTTP_METHODS } from '@shipkit/shared/constants';
 import { logger } from '@shipkit/telemetry/logger';
 import { traceHonoRequest } from '@shipkit/telemetry/node/hono';
 
-import { orpc } from './api/handler';
+import { rpc } from './api/handler';
 import { env } from './env';
 
 const app = new Hono();
 
-// safety net: all orpc errors are handled by orpc internally
+// safety net: all RPC errors are handled by @shipkit/rpc internally
 app.onError((err, c) => {
     logger.error('Unhandled error escaped all middlewares', { error: err });
     return c.json(
         {
-            error:
-                env.NODE_ENV === 'production'
-                    ? 'Internal Server Error'
-                    : err.message,
+            status: 500,
+            message: 'An unexpected error occurred.',
         },
         500,
     );
@@ -37,7 +35,7 @@ app.use(
     }),
 );
 // Make sure this is the last middleware, as it will handle all requests that reach this point
-app.use('/*', orpc());
+app.use('/*', rpc());
 
 serve(
     {
