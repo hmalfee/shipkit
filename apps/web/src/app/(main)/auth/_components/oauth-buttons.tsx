@@ -19,7 +19,7 @@ import {
 import { Button } from '@shipkit/ui/components/button';
 import { cn } from '@shipkit/ui/lib/utils';
 
-import { api, useUtils } from '@/lib/api/client';
+import { api } from '@/lib/api/client';
 
 import type { OAuthCallbackErrorCode } from '@shipkit/auth';
 import type { OAUTH_PROVIDER_IDS } from '@shipkit/shared/constants';
@@ -89,7 +89,6 @@ const INVERT_IN_DARK = new Set<OAuthProviderId>([]);
 
 export function OAuthButtons() {
     const router = useRouter();
-    const utils = useUtils();
     const redirectPath = useAuthRedirect();
     // @see [OAuth Popup Flow] Opens the OAuth login popup and listens for the success message from the callback page to complete the sign-in.
     const { openOAuthPopup, error } = useOAuthPopup();
@@ -112,9 +111,11 @@ export function OAuthButtons() {
         );
 
         if (result.success) {
-            void utils.auth.me.invalidateQuery();
+            // No need to invalidate `auth.me`, our app already has
+            // a layout for protected routes that will fetch `auth.me`
+            // on the server and hydrate it on the client; invalidating
+            // here would make two redundant calls.
             router.replace(redirectPath);
-            router.refresh();
         } else {
             setPendingProvider(null);
         }

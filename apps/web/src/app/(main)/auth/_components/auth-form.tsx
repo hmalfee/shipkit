@@ -29,7 +29,7 @@ import {
 } from '@shipkit/ui/components/tooltip';
 
 import { useCountdown } from '@/hooks/use-countdown';
-import { api, useUtils } from '@/lib/api/client';
+import { api } from '@/lib/api/client';
 
 import { useAuthRedirect } from './auth-redirect-context';
 import { OAuthButtons } from './oauth-buttons';
@@ -199,7 +199,6 @@ function OtpStage({
 }) {
     const redirectPath = useAuthRedirect();
     const router = useRouter();
-    const utils = useUtils();
 
     const resend = api.auth.email.signIn.useMutation({
         onSuccess: () => {
@@ -214,8 +213,11 @@ function OtpStage({
     const { useMutation, schema } = api.auth.email.verify.otp;
     const verifyOtp = useMutation({
         onSuccess: () => {
-            void utils.auth.me.invalidateQuery();
-            router.push(redirectPath);
+            // No need to invalidate `auth.me`, our app already has
+            // a layout for protected routes that will fetch `auth.me`
+            // on the server and hydrate it on the client; invalidating
+            // here would make two redundant calls.
+            router.replace(redirectPath);
         },
     });
 

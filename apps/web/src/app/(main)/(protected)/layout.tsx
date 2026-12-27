@@ -29,5 +29,5 @@ export default async function ProtectedLayout({
         );
     }
 
-    return <>{children}</>;
+    return <ssr.HydrateClient>{children}</ssr.HydrateClient>;
 }
