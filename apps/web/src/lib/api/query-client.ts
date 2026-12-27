@@ -6,7 +6,8 @@ import { RPCError } from '@shipkit/rpc/client';
 import { createQueryClient as createRPCQueryClient } from '@shipkit/rpc/react';
 
 export const isOffline = (e: Error) =>
-    (typeof navigator !== 'undefined' && !navigator.onLine) ||
+    // Check `=== false`: Node 24 defines `navigator`, where `onLine` is `undefined`.
+    (typeof navigator !== 'undefined' && navigator?.onLine === false) ||
     (e.cause instanceof Error && e.cause.message.includes('ENETUNREACH'));
 
 export const isServerDown = (e: Error) =>
