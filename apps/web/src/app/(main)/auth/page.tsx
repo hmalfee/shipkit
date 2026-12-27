@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-import { ssr } from '@/lib/api/ssr';
+import { ssr } from '@/lib/api/server';
 import { REDIRECT_PARAM } from '@/lib/constants';
 import { sanitizeRedirect } from '@/lib/utils';
 

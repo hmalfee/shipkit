@@ -1,5 +1,5 @@
 import Header from '@/components/header';
-import { ssr } from '@/lib/api/ssr';
+import { ssr } from '@/lib/api/server';
 
 export default async function MainLayout({
     children,

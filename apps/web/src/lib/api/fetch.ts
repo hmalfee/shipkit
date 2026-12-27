@@ -7,7 +7,7 @@ const isServer = typeof window === 'undefined';
 
 /**
  * Raw, fully typed RPC client. Exposes every procedure (queries and
- * mutations) as a plain async call, with no React Query involved.
+ * mutations) as a plain async call, with no query cache involved.
  *
  * Isomorphic: on the server it calls `INTERNAL_SERVER_URL` and forwards the
  * incoming request's cookies, in the browser it calls `NEXT_PUBLIC_SERVER_URL`
@@ -16,7 +16,7 @@ const isServer = typeof window === 'undefined';
  * On the server, direct query calls (GET) go through Next.js's automatic
  * fetch memoization during a single render (requests with an `AbortSignal`,
  * such as `ssr.*.query()` / `ssr.*.prefetch()`, skip it and rely on the
- * React Query cache instead).
+ * query cache instead).
  */
 export const rpc = createFetchClient(contract, {
     url: isServer ? env.INTERNAL_SERVER_URL : env.NEXT_PUBLIC_SERVER_URL,

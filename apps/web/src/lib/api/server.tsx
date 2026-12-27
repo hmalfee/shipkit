@@ -6,13 +6,13 @@ import { createSSRHelpers } from '@shipkit/rpc/react';
 import { contract } from '@shipkit/shared/contract';
 import { logger } from '@shipkit/telemetry/logger';
 
+import { rpc } from './fetch';
 import { createQueryClient } from './query-client';
-import { rpc } from './rpc';
 
 const getQueryClient = cache(() => createQueryClient());
 
 /**
- * Server-only helpers for prefetching into the React Query cache and
+ * Server-only helpers for prefetching into the query cache and
  * hydrating it on the client, built on top of `rpc`.
  */
 export const ssr = createSSRHelpers(rpc, contract, getQueryClient, {
