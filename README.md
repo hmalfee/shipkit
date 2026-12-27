@@ -15,7 +15,7 @@ A production-ready, full-stack **TypeScript** starter template — built to help
 **Backend**
 
 - [Hono](https://hono.dev) — fast, lightweight web framework
-- [oRPC](https://orpc.unnoq.com) — end-to-end type-safe APIs with OpenAPI support
+- Built-in `@shipkit/rpc` package — end-to-end type-safe APIs with OpenAPI support (built as an extension on top of [oRPC v2 (beta)](https://orpc.dev))
 - [Zod](https://zod.dev) — schema validation
 
 **Database**
@@ -74,12 +74,13 @@ A production-ready, full-stack **TypeScript** starter template — built to help
 
 ```
 apps/
-  server/   → Hono API (oRPC + @shipkit/auth)
+  server/   → Hono API (@shipkit/rpc + @shipkit/auth)
   web/      → Next.js frontend
 packages/
   auth/     → built-in auth package (sessions, email OTP/magic link, OAuth)
   db/       → Drizzle schema, Postgres & Redis clients
-  shared/   → shared oRPC contracts & Zod schemas
+  rpc/      → built-in RPC & OpenAPI layer (extends oRPC v2 beta)
+  shared/   → shared RPC contracts & Zod schemas
   ui/       → shadcn/ui component library
   telemetry/→ OpenTelemetry, logging & Sentry setup
 tooling/
