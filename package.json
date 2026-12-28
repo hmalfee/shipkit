@@ -24,7 +24,7 @@
     "prettier": "@shipkit/prettier-config",
     "dependencies": {
         "@shipkit/shared": "workspace:*",
-        "zod": "catalog:"
+        "zod": "^4.5.0"
     },
     "devDependencies": {
         "@commitlint/cli": "^21.2.1",
@@ -40,7 +40,7 @@
         "oxlint": "1.62.0",
         "prettier": "^3.8.3",
         "turbo": "2.10.7",
-        "typescript": "catalog:"
+        "typescript": "^6"
     },
     "packageManager": "pnpm@11.15.1",
     "engines": {

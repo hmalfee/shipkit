@@ -19,10 +19,8 @@
     },
     "devDependencies": {
         "@shipkit/auth": "workspace:*",
-        "@shipkit/ts-config": "workspace:*",
         "@types/react": "catalog:",
-        "next": "catalog:",
-        "typescript": "catalog:"
+        "next": "catalog:"
     },
     "peerDependencies": {
         "next": "catalog:",

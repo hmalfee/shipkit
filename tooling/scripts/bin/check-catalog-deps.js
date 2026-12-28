@@ -34,8 +34,19 @@ const catalog =
         ? workspaceConfig.catalog
         : {};
 
+const rootPkg = await fs.readJson(path.join(workspaceRoot, 'package.json'));
+const rootDeps = new Set();
+for (const field of DEP_FIELDS) {
+    const deps = rootPkg[field];
+    if (!deps || typeof deps !== 'object') continue;
+    for (const name of Object.keys(deps)) {
+        rootDeps.add(name);
+    }
+}
+
 const catalogDeps = new Set(Object.keys(catalog));
 const packages = await resolveWorkspacePackages(workspaceRoot);
+const rootDepViolations = [];
 const catalogViolations = [];
 const catalogUsage = new Map([...catalogDeps].map((name) => [name, new Set()]));
 const nonCatalogUsage = new Map();
@@ -51,6 +62,11 @@ for (const relDir of packages.values()) {
         if (!deps || typeof deps !== 'object') continue;
 
         for (const [name, spec] of Object.entries(deps)) {
+            if (relDir !== '.' && rootDeps.has(name)) {
+                rootDepViolations.push({ displayPath, field, name, spec });
+                continue;
+            }
+
             if (catalogDeps.has(name)) {
                 catalogUsage.get(name).add(displayPath);
                 if (spec !== 'catalog:') {
@@ -91,6 +107,20 @@ for (const [name, usedBy] of catalogUsage) {
 }
 
 let hasErrors = false;
+
+if (rootDepViolations.length > 0) {
+    hasErrors = true;
+    echo(
+        chalk.red(
+            `Found ${rootDepViolations.length} root dependency duplicate(s) — already declared in root package.json:`,
+        ),
+    );
+    for (const { displayPath, field, name, spec } of rootDepViolations) {
+        echo(
+            `  ${chalk.bold(displayPath)} → ${field} → ${chalk.cyan(name)} (${chalk.yellow(JSON.stringify(spec))})`,
+        );
+    }
+}
 
 if (catalogViolations.length > 0) {
     hasErrors = true;

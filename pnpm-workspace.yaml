@@ -19,8 +19,6 @@ catalog:
     server-only: ^0.0.1
     sonner: ^2.0.7
     tailwindcss: ^4.1.18
-    typescript: ^6
-    zod: ^4.5.0
     tsx: ^4.23.1
 # Below along with package.json's engines field enforces Node.js version from package.json
 engineStrict: true

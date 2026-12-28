@@ -15,9 +15,7 @@
         "validator": "^13.15.35"
     },
     "devDependencies": {
-        "@shipkit/ts-config": "workspace:*",
-        "@types/validator": "^13.15.10",
-        "typescript": "catalog:"
+        "@types/validator": "^13.15.10"
     },
     "peerDependencies": {
         "drizzle-orm": "catalog:"
