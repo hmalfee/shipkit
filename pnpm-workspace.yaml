@@ -20,10 +20,14 @@ catalog:
     sonner: ^2.0.7
     tailwindcss: ^4.1.18
     typescript: ^6
-    zod: ^4.1.13
+    zod: ^4.5.0
     tsx: ^4.23.1
 # Below along with package.json's engines field enforces Node.js version from package.json
 engineStrict: true
+strictPeerDependencies: true
+peerDependencyRules:
+    allowedVersions:
+        'openapi-typescript>typescript': '6'
 publicHoistPattern:
     - '*eslint*'
     - '*prettier*'

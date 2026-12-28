@@ -55,8 +55,8 @@ catalogs:
       specifier: ^6
       version: 6.0.3
     zod:
-      specifier: ^4.1.13
-      version: 4.4.3
+      specifier: ^4.5.0
+      version: 4.6.7
 
 patchedDependencies:
   citty@0.2.2: 05b4a476f1bf95bebf4f13b5a6534848213d223610c6b226ba2dc7e443e410fb
@@ -70,7 +70,7 @@ importers:
         version: link:packages/shared
       zod:
         specifier: 'catalog:'
-        version: 4.4.3
+        version: 4.6.7
     devDependencies:
       '@commitlint/cli':
         specifier: ^21.2.1
@@ -325,7 +325,7 @@ importers:
     dependencies:
       '@t3-oss/env-core':
         specifier: ^0.13.1
-        version: 0.13.11(typescript@6.0.3)(zod@4.4.3)
+        version: 0.13.11(typescript@6.0.3)(zod@4.6.7)
       dotenv:
         specifier: ^17.2.2
         version: 17.4.2
@@ -364,7 +364,7 @@ importers:
         version: 2.0.0-beta.55(@tanstack/query-core@5.108.9)
       '@orpc/zod':
         specifier: 2.0.0-beta.55
-        version: 2.0.0-beta.55(zod@4.4.3)
+        version: 2.0.0-beta.55(zod@4.6.7)
       '@shipkit/auth':
         specifier: workspace:*
         version: link:../auth
@@ -388,7 +388,7 @@ importers:
         version: 19.2.7
       zod:
         specifier: 'catalog:'
-        version: 4.4.3
+        version: 4.6.7
     devDependencies:
       '@shipkit/telemetry':
         specifier: workspace:*
@@ -7016,6 +7016,9 @@ packages:
   zod@4.4.3:
     resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
   zx@8.8.5:
     resolution: {integrity: sha512-SNgDF5L0gfN7FwVOdEFguY3orU5AkfFZm9B5YSHog/UDHv+lvmd82ZAsOenOkQixigwH2+yyH198AwNdKhj+RA==}
     engines: {node: '>= 12.17.0'}
@@ -9022,10 +9025,10 @@ snapshots:
       - fastify
       - swagger-ui
 
-  '@orpc/zod@2.0.0-beta.55(zod@4.4.3)':
+  '@orpc/zod@2.0.0-beta.55(zod@4.6.7)':
     dependencies:
       '@orpc/json-schema': 2.0.0-beta.55
-      zod: 4.4.3
+      zod: 4.6.7
     transitivePeerDependencies:
       - crossws
       - fastify
@@ -9580,10 +9583,10 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@t3-oss/env-core@0.13.11(typescript@6.0.3)(zod@4.4.3)':
+  '@t3-oss/env-core@0.13.11(typescript@6.0.3)(zod@4.6.7)':
     optionalDependencies:
       typescript: 6.0.3
-      zod: 4.4.3
+      zod: 4.6.7
 
   '@tailwindcss/node@4.3.2':
     dependencies:
@@ -11507,7 +11510,7 @@ snapshots:
       tinyglobby: 0.2.17
       unbash: 4.0.2
       yaml: 2.9.0
-      zod: 4.4.3
+      zod: 4.6.7
 
   kysely@0.28.17:
     optional: true
@@ -13317,5 +13320,7 @@ snapshots:
   zod@3.25.76: {}
 
   zod@4.4.3: {}
+
+  zod@4.6.7: {}
 
   zx@8.8.5: {}
