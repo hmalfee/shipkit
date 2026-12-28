@@ -145,6 +145,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@shipkit/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
       '@shipkit/env':
         specifier: workspace:*
         version: link:../../packages/env
@@ -185,9 +188,6 @@ importers:
         specifier: 'catalog:'
         version: 2.0.7(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
     devDependencies:
-      '@shipkit/auth':
-        specifier: workspace:*
-        version: link:../../packages/auth
       '@tailwindcss/postcss':
         specifier: ^4.1.18
         version: 4.3.2
@@ -212,13 +212,25 @@ importers:
       mailchecker:
         specifier: ^6.0.21
         version: 6.0.21
+      react:
+        specifier: 'catalog:'
+        version: 19.2.7
+      server-only:
+        specifier: 'catalog:'
+        version: 0.0.1
       validator:
         specifier: ^13.15.35
         version: 13.15.35
     devDependencies:
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.17
       '@types/validator':
         specifier: ^13.15.10
         version: 13.15.10
+      next:
+        specifier: 'catalog:'
+        version: 16.2.10(@babel/core@7.29.7(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
 
   packages/db:
     dependencies:
@@ -384,19 +396,10 @@ importers:
       '@shipkit/rpc':
         specifier: workspace:*
         version: link:../rpc
-      react:
-        specifier: 'catalog:'
-        version: 19.2.7
-      server-only:
-        specifier: 'catalog:'
-        version: 0.0.1
     devDependencies:
       '@shipkit/auth':
         specifier: workspace:*
         version: link:../auth
-      '@types/react':
-        specifier: 'catalog:'
-        version: 19.2.17
       next:
         specifier: 'catalog:'
         version: 16.2.10(@babel/core@7.29.7(supports-color@10.2.2))(@opentelemetry/api@1.9.1)(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)

@@ -5,12 +5,15 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { OAUTH_PROVIDERS } from '@shipkit/shared/constants';
 import {
     OAUTH_POPUP_ERROR_CODES,
     POPUP_SIZES,
     useOAuthPopup,
-} from '@shipkit/shared/oauth-popup/react';
+} from '@shipkit/auth/oauth-popup/react';
+import {
+    OAUTH_POPUP_CALLBACK_PATH,
+    OAUTH_PROVIDERS,
+} from '@shipkit/shared/constants';
 import {
     Alert,
     AlertDescription,
@@ -22,8 +25,8 @@ import { cn } from '@shipkit/ui/lib/utils';
 import { api } from '@/lib/api/client';
 
 import type { OAuthCallbackErrorCode } from '@shipkit/auth';
+import type { OAuthPopupErrorCode } from '@shipkit/auth/oauth-popup/react';
 import type { OAUTH_PROVIDER_IDS } from '@shipkit/shared/constants';
-import type { OAuthPopupErrorCode } from '@shipkit/shared/oauth-popup/react';
 
 import { useAuthRedirect } from './auth-redirect-context';
 
@@ -91,7 +94,9 @@ export function OAuthButtons() {
     const router = useRouter();
     const redirectPath = useAuthRedirect();
     // @see [OAuth Popup Flow] Opens the OAuth login popup and listens for the success message from the callback page to complete the sign-in.
-    const { openOAuthPopup, error } = useOAuthPopup();
+    const { openOAuthPopup, error } = useOAuthPopup({
+        callbackPath: OAUTH_POPUP_CALLBACK_PATH,
+    });
     const [pendingProvider, setPendingProvider] =
         useState<OAuthProviderId | null>(null);
 

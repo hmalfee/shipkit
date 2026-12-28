@@ -4,9 +4,7 @@
     "exports": {
         "./contract": "./src/contract/index.ts",
         "./constants": "./src/constants.ts",
-        "./next/*": "./src/next/*.ts",
-        "./oauth-popup/next": "./src/oauth-popup/next.ts",
-        "./oauth-popup/react": "./src/oauth-popup/react.ts"
+        "./next/*": "./src/next/*.ts"
     },
     "scripts": {
         "clean": "git clean -xdf .cache .turbo node_modules",
@@ -14,23 +12,17 @@
     },
     "dependencies": {
         "@opentelemetry/api": "catalog:",
-        "@shipkit/rpc": "workspace:*",
-        "server-only": "catalog:"
+        "@shipkit/rpc": "workspace:*"
     },
     "devDependencies": {
         "@shipkit/auth": "workspace:*",
-        "@types/react": "catalog:",
         "next": "catalog:"
     },
     "peerDependencies": {
-        "next": "catalog:",
-        "react": "catalog:"
+        "next": "catalog:"
     },
     "peerDependenciesMeta": {
         "next": {
-            "optional": true
-        },
-        "react": {
             "optional": true
         }
     }

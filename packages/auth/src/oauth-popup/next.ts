@@ -6,7 +6,6 @@ import { notFound } from 'next/navigation';
 
 import type { OAuthPopupMessage, OAuthPopupPayload } from './protocol';
 
-import { OAUTH_POPUP_CALLBACK_PATH } from '../constants';
 import {
     isValidNonce,
     OAUTH_POPUP_CHANNEL,
@@ -66,7 +65,8 @@ const RESPONSE_HEADERS = {
 };
 
 // Expires the nonce cookie so the callback page works once per started flow.
-const CLEAR_NONCE_COOKIE = `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${OAUTH_POPUP_CALLBACK_PATH}; SameSite=Lax`;
+const createClearNonceCookie = (callbackPath: string) =>
+    `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${callbackPath}; SameSite=Lax`;
 
 /** The nonce set by `useOAuthPopup` when the flow started, if present and well-formed. */
 function readNonce(request: Request): string | undefined {
@@ -103,7 +103,11 @@ const serializeForHtml = (value: unknown) =>
         .replace(/\u2028/g, '\\u2028')
         .replace(/\u2029/g, '\\u2029');
 
-function render(nonce: string, payload: OAuthPopupPayload): Response {
+function render(
+    nonce: string,
+    payload: OAuthPopupPayload,
+    clearNonceCookie: string,
+): Response {
     const message: OAuthPopupMessage = {
         type: OAUTH_POPUP_MESSAGE_TYPE,
         nonce,
@@ -131,19 +135,29 @@ function render(nonce: string, payload: OAuthPopupPayload): Response {
 </html>`;
 
     const headers = new Headers(RESPONSE_HEADERS);
-    headers.append('set-cookie', CLEAR_NONCE_COOKIE);
+    headers.append('set-cookie', clearNonceCookie);
     return new Response(html, { headers });
 }
 
 /**
- * Use as a route handler: `export const GET = createOAuthPopupHandler();`
+ * Use as a route handler:
+ * `export const GET = createOAuthPopupHandler({ callbackPath });`
  * Responds 404 unless the request carries the nonce cookie set when a popup
  * flow was started in this browser, so the page can't be browsed to directly.
  */
-export function createOAuthPopupHandler() {
+export function createOAuthPopupHandler({
+    callbackPath,
+}: {
+    callbackPath: string;
+}) {
+    const clearNonceCookie = createClearNonceCookie(callbackPath);
     return (request: Request): Response => {
         const nonce = readNonce(request);
         if (!nonce) return notFound();
-        return render(nonce, getPayload(new URL(request.url).searchParams));
+        return render(
+            nonce,
+            getPayload(new URL(request.url).searchParams),
+            clearNonceCookie,
+        );
     };
 }

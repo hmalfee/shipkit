@@ -12,6 +12,7 @@
         "typecheck": "tsc"
     },
     "dependencies": {
+        "@shipkit/auth": "workspace:*",
         "@shipkit/env": "workspace:*",
         "@shipkit/posthog": "workspace:*",
         "@shipkit/rpc": "workspace:*",
@@ -27,7 +28,6 @@
         "sonner": "catalog:"
     },
     "devDependencies": {
-        "@shipkit/auth": "workspace:*",
         "@tailwindcss/postcss": "^4.1.18",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",

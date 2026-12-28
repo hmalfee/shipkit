@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { OAuthPopupPayload } from './protocol';
 
-import { OAUTH_POPUP_CALLBACK_PATH } from '../constants';
 import {
     OAUTH_POPUP_CHANNEL,
     OAUTH_POPUP_ERROR_CODES,
@@ -68,17 +67,17 @@ function toHttpUrl(url: string): string {
  * SameSite=Lax (not Strict): the final hop is a cross-site redirect chain
  * ending in a top-level GET, which Lax sends and Strict drops.
  */
-function startFlow(): string {
+function startFlow(callbackPath: string): string {
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
         b.toString(16).padStart(2, '0'),
     ).join('');
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${FLOW_COOKIE_MAX_AGE_S}; Path=${OAUTH_POPUP_CALLBACK_PATH}; SameSite=Lax${secure}`;
+    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${FLOW_COOKIE_MAX_AGE_S}; Path=${callbackPath}; SameSite=Lax${secure}`;
     return nonce;
 }
 
-const endFlow = () => {
-    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${OAUTH_POPUP_CALLBACK_PATH}`;
+const endFlow = (callbackPath: string) => {
+    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${callbackPath}`;
 };
 
 /**
@@ -89,7 +88,7 @@ const endFlow = () => {
  * forged messages and cross-tab crosstalk. Still, treat `success` as a signal:
  * confirm the session (e.g. refetch it) before treating the user as signed in.
  */
-export function useOAuthPopup() {
+export function useOAuthPopup({ callbackPath }: { callbackPath: string }) {
     const [isPopupOpen, setIsPopupOpen] = useState(false);
     const [error, setError] = useState<{ code: string } | undefined>();
     // Cancels the in-flight attempt (if any).
@@ -123,9 +122,11 @@ export function useOAuthPopup() {
                     return;
                 }
 
-                const nonce = startFlow();
+                const nonce = startFlow(callbackPath);
                 let settled = false;
-                const cleanups: Array<() => void> = [endFlow];
+                const cleanups: Array<() => void> = [
+                    () => endFlow(callbackPath),
+                ];
 
                 const settle = (
                     response: OAuthPopupPayload,
@@ -210,7 +211,7 @@ export function useOAuthPopup() {
                     );
             });
         },
-        [],
+        [callbackPath],
     );
 
     return { isPopupOpen, openOAuthPopup, closeOAuthPopup, error };
