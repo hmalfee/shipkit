@@ -20,7 +20,7 @@
         "react-email": "^6.9.1"
     },
     "devDependencies": {
-        "@clack/prompts": "^1.7.0",
+        "@clack/prompts": "catalog:",
         "@react-email/ui": "^6.9.1",
         "@shipkit/ts-config": "workspace:*",
         "@types/culori": "^4.0.1",
@@ -33,6 +33,6 @@
         "typescript": "catalog:"
     },
     "peerDependencies": {
-        "react": "^19.0.0"
+        "react": "catalog:"
     }
 }

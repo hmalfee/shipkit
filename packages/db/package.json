@@ -23,7 +23,7 @@
         "@shipkit/auth": "workspace:*",
         "@shipkit/env": "workspace:*",
         "@shipkit/telemetry": "workspace:*",
-        "drizzle-orm": "^0.45.1",
+        "drizzle-orm": "catalog:",
         "ioredis": "^5.10.1",
         "pg": "^8.17.1"
     },

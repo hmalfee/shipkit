@@ -31,7 +31,7 @@
         "@tailwindcss/postcss": "^4.1.18",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
-        "server-only": "^0.0.1",
+        "server-only": "catalog:",
         "tailwindcss": "catalog:"
     }
 }

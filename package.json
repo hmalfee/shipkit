@@ -54,6 +54,14 @@
         "turbo run typecheck",
         "turbo run knip",
         {
+            "command": "pnpm check-catalog-deps",
+            "match": [
+                "pnpm-workspace.yaml",
+                "**/package.json",
+                "tooling/scripts/bin/check-catalog-deps.js"
+            ]
+        },
+        {
             "command": "pnpm --filter @shipkit/db db:generate",
             "match": [
                 "@shipkit/db",

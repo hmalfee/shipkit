@@ -6,6 +6,9 @@ settings:
 
 catalogs:
   default:
+    '@clack/prompts':
+      specifier: ^1.7.0
+      version: 1.7.0
     '@opentelemetry/api':
       specifier: ^1.9.1
       version: 1.9.1
@@ -15,9 +18,12 @@ catalogs:
     '@types/react-dom':
       specifier: ^19.2.3
       version: 19.2.3
-    dotenv:
-      specifier: ^17.2.2
-      version: 17.4.2
+    drizzle-orm:
+      specifier: ^0.45.1
+      version: 0.45.2
+    hono:
+      specifier: ^4.8.2
+      version: 4.12.30
     lucide-react:
       specifier: ^0.546.0
       version: 0.546.0
@@ -33,6 +39,9 @@ catalogs:
     react-dom:
       specifier: ^19.2.3
       version: 19.2.7
+    server-only:
+      specifier: ^0.0.1
+      version: 0.0.1
     sonner:
       specifier: ^2.0.7
       version: 2.0.7
@@ -130,7 +139,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/telemetry
       hono:
-        specifier: ^4.8.2
+        specifier: 'catalog:'
         version: 4.12.30
     devDependencies:
       tsdown:
@@ -195,7 +204,7 @@ importers:
         specifier: 'catalog:'
         version: 19.2.3(@types/react@19.2.17)
       server-only:
-        specifier: ^0.0.1
+        specifier: 'catalog:'
         version: 0.0.1
       tailwindcss:
         specifier: 'catalog:'
@@ -204,7 +213,7 @@ importers:
   packages/auth:
     dependencies:
       drizzle-orm:
-        specifier: ^0.45.1
+        specifier: 'catalog:'
         version: 0.45.2(@opentelemetry/api@1.9.1)(@types/better-sqlite3@7.6.13)(@types/pg@8.20.0)(better-sqlite3@13.0.1)(kysely@0.28.17)(pg@8.22.0)
       mailchecker:
         specifier: ^6.0.21
@@ -235,7 +244,7 @@ importers:
         specifier: workspace:*
         version: link:../telemetry
       drizzle-orm:
-        specifier: ^0.45.1
+        specifier: 'catalog:'
         version: 0.45.2(@opentelemetry/api@1.9.1)(@types/better-sqlite3@7.6.13)(@types/pg@8.20.0)(better-sqlite3@13.0.1)(kysely@0.28.17)(pg@8.22.0)
       ioredis:
         specifier: ^5.10.1
@@ -279,7 +288,7 @@ importers:
         version: 6.9.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(supports-color@10.2.2)
     devDependencies:
       '@clack/prompts':
-        specifier: ^1.7.0
+        specifier: 'catalog:'
         version: 1.7.0
       '@react-email/ui':
         specifier: ^6.9.1
@@ -318,7 +327,7 @@ importers:
         specifier: ^0.13.1
         version: 0.13.11(typescript@6.0.3)(zod@4.4.3)
       dotenv:
-        specifier: 'catalog:'
+        specifier: ^17.2.2
         version: 17.4.2
 
   packages/posthog:
@@ -403,10 +412,10 @@ importers:
         specifier: workspace:*
         version: link:../rpc
       react:
-        specifier: '*'
+        specifier: 'catalog:'
         version: 19.2.7
       server-only:
-        specifier: ^0.0.1
+        specifier: 'catalog:'
         version: 0.0.1
     devDependencies:
       '@shipkit/auth':
@@ -503,7 +512,7 @@ importers:
         specifier: ^3
         version: 3.3.3
       hono:
-        specifier: '>=4.0.0'
+        specifier: 'catalog:'
         version: 4.12.30
       next:
         specifier: 'catalog:'
@@ -617,7 +626,7 @@ importers:
   tooling/scripts:
     dependencies:
       '@clack/prompts':
-        specifier: ^1.7.0
+        specifier: 'catalog:'
         version: 1.7.0
       citty:
         specifier: ^0.2.2

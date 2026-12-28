@@ -50,7 +50,7 @@
         "@types/better-sqlite3": "^7"
     },
     "peerDependencies": {
-        "hono": ">=4.0.0",
+        "hono": "catalog:",
         "next": "catalog:"
     },
     "peerDependenciesMeta": {

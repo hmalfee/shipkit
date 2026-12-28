@@ -18,7 +18,7 @@
         "@shipkit/env": "workspace:*",
         "@shipkit/rpc": "workspace:*",
         "@shipkit/telemetry": "workspace:*",
-        "hono": "^4.8.2"
+        "hono": "catalog:"
     },
     "devDependencies": {
         "tsdown": "^0.21.9",

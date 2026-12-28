@@ -3,6 +3,7 @@
     "private": true,
     "type": "module",
     "bin": {
+        "check-catalog-deps": "./bin/check-catalog-deps.js",
         "docker-build": "./bin/docker-build/index.js",
         "dokploy": "./bin/dokploy/index.js",
         "local-manager": "./bin/local-manager/index.js",
@@ -17,7 +18,7 @@
         "typecheck": "tsc"
     },
     "dependencies": {
-        "@clack/prompts": "^1.7.0",
+        "@clack/prompts": "catalog:",
         "citty": "^0.2.2",
         "micromatch": "^4.0.8",
         "openapi-fetch": "^0.17.0",

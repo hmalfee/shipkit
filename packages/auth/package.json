@@ -20,6 +20,6 @@
         "typescript": "catalog:"
     },
     "peerDependencies": {
-        "drizzle-orm": "^0.45.1"
+        "drizzle-orm": "catalog:"
     }
 }

@@ -15,7 +15,7 @@
     "dependencies": {
         "@opentelemetry/api": "catalog:",
         "@shipkit/rpc": "workspace:*",
-        "server-only": "^0.0.1"
+        "server-only": "catalog:"
     },
     "devDependencies": {
         "@shipkit/auth": "workspace:*",
@@ -25,8 +25,8 @@
         "typescript": "catalog:"
     },
     "peerDependencies": {
-        "next": "*",
-        "react": "*"
+        "next": "catalog:",
+        "react": "catalog:"
     },
     "peerDependenciesMeta": {
         "next": {
