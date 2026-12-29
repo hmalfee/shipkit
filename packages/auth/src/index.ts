@@ -13,6 +13,7 @@ import { createRedisStore, getUserDateColumns } from './store/redis';
 export { AuthError, AUTH_ERROR_CODES } from './errors';
 export { createAuthTables } from './schema';
 export type { AuthErrorCode, AuthErrorStatus } from './errors';
+export type { EmailSignInErrorCode } from './flows/email-sign-in';
 export type { OAuthCallbackErrorCode } from './flows/oauth';
 export type { AccountsTable, Tables, UsersTable } from './store/drizzle';
 export type {

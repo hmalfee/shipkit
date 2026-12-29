@@ -10,10 +10,7 @@ import {
     POPUP_SIZES,
     useOAuthPopup,
 } from '@shipkit/auth/oauth-popup/react';
-import {
-    OAUTH_POPUP_CALLBACK_PATH,
-    OAUTH_PROVIDERS,
-} from '@shipkit/shared/constants';
+import { OAUTH_PROVIDERS } from '@shipkit/shared/constants';
 import {
     Alert,
     AlertDescription,
@@ -23,6 +20,7 @@ import { Button } from '@shipkit/ui/components/button';
 import { cn } from '@shipkit/ui/lib/utils';
 
 import { api } from '@/lib/api/client';
+import { OAUTH_POPUP_CALLBACK_PATH } from '@/lib/constants';
 
 import type { OAuthCallbackErrorCode } from '@shipkit/auth';
 import type { OAuthPopupErrorCode } from '@shipkit/auth/oauth-popup/react';
@@ -58,6 +56,7 @@ const OAUTH_ERROR_COPY: Record<OAuthErrorCode, OAuthErrorCopy> = {
         description:
             'Your browser blocked the sign-in window. Allow popups for this site and try again.',
     },
+    [OAUTH_POPUP_ERROR_CODES.Timeout]: SESSION_EXPIRED_COPY,
     [OAUTH_POPUP_ERROR_CODES.UrlError]: {
         title: "Couldn't start sign-in",
         description: 'We could not reach the provider. Please try again.',
@@ -110,6 +109,7 @@ export function OAuthButtons() {
                 oauthSignInMutation
                     .mutateAsync({
                         params: { provider },
+                        body: { callbackURL: OAUTH_POPUP_CALLBACK_PATH },
                     })
                     .then((data) => data.url),
             POPUP_SIZES.compact,

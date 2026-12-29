@@ -19,8 +19,13 @@ const EMAIL_SIGN_IN_ERROR_CODES = {
     InvalidToken: 'invalid_token',
 } as const;
 
+export type EmailSignInErrorCode =
+    (typeof EMAIL_SIGN_IN_ERROR_CODES)[keyof typeof EMAIL_SIGN_IN_ERROR_CODES];
+
 type OTPValue = { otp: string; token: string; attempts: number };
-type TokenValue = { email: string; callbackURL?: string };
+type TokenValue = {
+    email: string;
+};
 
 export function createEmailSignIn<
     TUser extends UserBase,
@@ -55,12 +60,22 @@ export function createEmailSignIn<
         return user;
     }
 
-    async function send(body: { email: string; callbackURL?: string }) {
+    async function send(body: {
+        email: string;
+        callbackURL?: string;
+        errorCallbackURL?: string;
+    }) {
         assertFormCsrf(deps.reqHeaders, deps.config.trustedOrigins);
 
-        if (body.callbackURL) {
-            assertSafeRedirectURL(body.callbackURL, deps.config.trustedOrigins);
-        }
+        const callbackURL =
+            assertSafeRedirectURL(
+                body.callbackURL,
+                deps.config.trustedOrigins,
+            ) ?? '/';
+        const errorCallbackURL = assertSafeRedirectURL(
+            body.errorCallbackURL,
+            deps.config.trustedOrigins,
+        );
 
         const { sanitized, normalized } = await runEmailValidationPipeline(
             body.email,
@@ -93,17 +108,25 @@ export function createEmailSignIn<
                 tokenKey(token),
                 JSON.stringify({
                     email: sanitized,
-                    callbackURL: body.callbackURL,
                 } satisfies TokenValue),
                 expiresAt,
             ),
         ]);
 
+        const magicLinkUrl = new URL(deps.config.emailSignIn.verifyURL);
+        magicLinkUrl.searchParams.set('token', token);
+        if (callbackURL !== '/') {
+            magicLinkUrl.searchParams.set('callbackURL', callbackURL);
+        }
+        if (errorCallbackURL && errorCallbackURL !== callbackURL) {
+            magicLinkUrl.searchParams.set('errorCallbackURL', errorCallbackURL);
+        }
+
         await deps.config.runInBackground(
             deps.config.onSendSignInEmail({
                 email: sanitized,
                 otp,
-                magicLink: { token, callbackURL: body.callbackURL ?? '' },
+                magicLink: { token, url: magicLinkUrl.toString() },
                 expiresInMinutes,
             }),
         );
@@ -174,13 +197,17 @@ export function createEmailSignIn<
     async function verifyMagicLink(query: {
         token: string;
         callbackURL?: string;
+        errorCallbackURL?: string;
     }): Promise<RedirectResult> {
-        const safeQueryCallback = query.callbackURL
-            ? assertSafeRedirectURL(
-                  query.callbackURL,
-                  deps.config.trustedOrigins,
-              )
-            : undefined;
+        const safeCallbackURL =
+            assertSafeRedirectURL(
+                query.callbackURL,
+                deps.config.trustedOrigins,
+            ) ?? '/';
+        const safeErrorCallbackURL = assertSafeRedirectURL(
+            query.errorCallbackURL,
+            deps.config.trustedOrigins,
+        );
 
         const consumed = await deps.redis.consumeVerification(
             tokenKey(query.token),
@@ -188,7 +215,7 @@ export function createEmailSignIn<
         if (!consumed) {
             return {
                 redirectTo: appendRedirectError(
-                    '/',
+                    safeErrorCallbackURL ?? safeCallbackURL,
                     EMAIL_SIGN_IN_ERROR_CODES.InvalidToken,
                 ),
                 success: false,
@@ -210,14 +237,7 @@ export function createEmailSignIn<
             .deleteVerification(otpKey(normalized))
             .catch(() => undefined);
 
-        const redirectTo =
-            safeQueryCallback ??
-            assertSafeRedirectURL(
-                payload.callbackURL,
-                deps.config.trustedOrigins,
-            );
-
-        return { redirectTo, success: true };
+        return { redirectTo: safeCallbackURL, success: true };
     }
 
     return { emailSignIn: { send, verifyOtp, verifyMagicLink } };

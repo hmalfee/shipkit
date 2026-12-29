@@ -2,6 +2,7 @@
 export const OAUTH_POPUP_ERROR_CODES = {
     Blocked: 'popup_blocked',
     Closed: 'popup_closed',
+    Timeout: 'popup_timeout',
     UrlError: 'url_error',
     Failed: 'authentication_failed',
 } as const;

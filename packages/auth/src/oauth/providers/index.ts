@@ -20,8 +20,6 @@ type OAuthProviderConfigMap = {
 
 export type OAuthConfig = {
     redirectURITemplate: `${string}{${string}}${string}`;
-    callbackURL: string;
-    errorURL?: string;
 } & OAuthProviderConfigMap;
 
 export type OAuthUserInfo = {

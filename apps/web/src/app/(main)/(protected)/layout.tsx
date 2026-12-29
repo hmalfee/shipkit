@@ -2,7 +2,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { ssr } from '@/lib/api/server';
-import { REDIRECT_PARAM } from '@/lib/constants';
+import { AUTH_PATH, REDIRECT_PARAM } from '@/lib/constants';
 import { sanitizeRedirect } from '@/lib/utils';
 
 import type { Route } from 'next';
@@ -25,7 +25,7 @@ export default async function ProtectedLayout({
             (await headers()).get('x-pathname'),
         );
         redirect(
-            `${'/auth' satisfies Route}?${REDIRECT_PARAM}=${encodeURIComponent(redirectPath)}` as Route,
+            `${AUTH_PATH}?${REDIRECT_PARAM}=${encodeURIComponent(redirectPath)}` as Route,
         );
     }
 

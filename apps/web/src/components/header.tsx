@@ -33,6 +33,7 @@ import {
 } from '@shipkit/ui/components/dropdown-menu';
 
 import { api, useUtils } from '@/lib/api/client';
+import { AUTH_PATH } from '@/lib/constants';
 import { getInitials } from '@/lib/utils';
 
 import { ModeToggle } from './mode-toggle';
@@ -61,7 +62,7 @@ export default function Header() {
             // isNavigating stays true until the new route commits, and the
             // close below commits together with it
             startNavigation(() => {
-                router.push('/auth');
+                router.push(AUTH_PATH);
                 setLogoutOpen(false);
             });
         },

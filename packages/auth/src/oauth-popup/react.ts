@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { OAuthPopupPayload } from './protocol';
 
+import { OAUTH_STATE_TTL_SECONDS } from '../oauth/constants';
 import {
     OAUTH_POPUP_CHANNEL,
     OAUTH_POPUP_ERROR_CODES,
@@ -31,7 +32,8 @@ const POLL_INTERVAL_MS = 500;
 // After the popup reports `closed`, wait before declaring it cancelled so an
 // in-flight success message (it posts and closes immediately) can win the race.
 const CLOSED_GRACE_MS = 500;
-const FLOW_COOKIE_MAX_AGE_S = 600;
+// Settle slightly before the nonce cookie and Redis OAuth state expire.
+const POPUP_TIMEOUT_MS = (OAUTH_STATE_TTL_SECONDS - 30) * 1000;
 
 const failure = (
     code: string,
@@ -72,7 +74,7 @@ function startFlow(callbackPath: string): string {
         b.toString(16).padStart(2, '0'),
     ).join('');
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${FLOW_COOKIE_MAX_AGE_S}; Path=${callbackPath}; SameSite=Lax${secure}`;
+    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${OAUTH_STATE_TTL_SECONDS}; Path=${callbackPath}; SameSite=Lax${secure}`;
     return nonce;
 }
 
@@ -194,6 +196,12 @@ export function useOAuthPopup({ callbackPath }: { callbackPath: string }) {
                     window.clearInterval(pollTimer);
                     window.clearTimeout(closedTimer);
                 });
+
+                const timeoutTimer = window.setTimeout(
+                    () => settle(failure(OAUTH_POPUP_ERROR_CODES.Timeout)),
+                    POPUP_TIMEOUT_MS,
+                );
+                cleanups.push(() => window.clearTimeout(timeoutTimer));
 
                 cancelRef.current = () =>
                     settle(failure(OAUTH_POPUP_ERROR_CODES.Closed), true);

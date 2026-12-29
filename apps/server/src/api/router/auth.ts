@@ -68,6 +68,8 @@ export const auth = defineRouter.auth({
             guest(async ({ context, input }) => {
                 const result = await context.auth.oauth.signIn({
                     provider: input.params.provider,
+                    callbackURL: input.body.callbackURL,
+                    errorCallbackURL: input.body.errorCallbackURL,
                 });
                 return { status: 200, body: result };
             }),

@@ -1,7 +1,6 @@
 import { sendEmail } from '@shipkit/email';
 import {
     CHANGE_EMAIL_MAX_VERIFICATION_SENDS,
-    OAUTH_POPUP_CALLBACK_PATH,
     OTP_LENGTH,
     OTP_RESEND_COOLDOWN_SECONDS,
 } from '@shipkit/shared/constants';
@@ -23,34 +22,15 @@ const smtpConfig = {
     from: env.TRANSACTIONAL_SENDER!,
 };
 
-const verifyMagicLinkPath = contract.auth.email.verify.magicLink.path;
-
-// Instead of the raw server URL, we use the main app's domain in transactional emails so that
-// users see a familiar domain instead of a backend subdomain.
-function buildAuthLink(
-    routePath: `/${string}` | undefined,
-    params: { token: string; callbackURL: string },
-) {
-    return `${env.WEB_URL}${routePath}?token=${params.token}&callbackURL=${encodeURIComponent(params.callbackURL)}`;
-}
-
 const onSendSignInEmail: CreateAuthContext['config']['onSendSignInEmail'] =
     env.SMTP_HOST
-        ? async ({
-              email,
-              otp,
-              magicLink: { token, callbackURL },
-              expiresInMinutes,
-          }) => {
+        ? async ({ email, otp, magicLink: { url }, expiresInMinutes }) => {
               // Fire-and-forget: we deliberately do not await this promise so the API responds instantly.
               void sendEmail({
                   template: 'email-sign-in',
                   to: email,
                   props: {
-                      magicLink: buildAuthLink(verifyMagicLinkPath, {
-                          token,
-                          callbackURL,
-                      }),
+                      magicLink: url,
                       otp,
                       expiresInMinutes,
                   },
@@ -61,12 +41,7 @@ const onSendSignInEmail: CreateAuthContext['config']['onSendSignInEmail'] =
                   });
               });
           }
-        : async ({
-              email,
-              magicLink: { token, callbackURL },
-              otp,
-              expiresInMinutes,
-          }) => {
+        : async ({ email, magicLink: { url }, otp, expiresInMinutes }) => {
               logger.warn(
                   '[auth] SMTP not configured — simulating sign-in email instead of sending it to {email}',
                   { email },
@@ -75,10 +50,7 @@ const onSendSignInEmail: CreateAuthContext['config']['onSendSignInEmail'] =
                   '[auth] Simulated sign-in email\n  OTP:     {otp}\n  Link:    {link}\n  Expires: {expiresInMinutes}m',
                   {
                       otp,
-                      link: buildAuthLink(verifyMagicLinkPath, {
-                          token,
-                          callbackURL,
-                      }),
+                      link: url,
                       expiresInMinutes,
                   },
               );
@@ -148,11 +120,14 @@ export const authConfig: CreateAuthContext['config'] = {
         maxVerificationSends: CHANGE_EMAIL_MAX_VERIFICATION_SENDS,
     },
     cookieDomain,
+    emailSignIn: {
+        // Use the web app's domain (proxied to this server) so users see a
+        // familiar domain in transactional emails rather than a backend subdomain.
+        verifyURL: `${env.WEB_URL}${contract.auth.email.verify.magicLink.path}`,
+    },
     oauth: {
         redirectURITemplate:
             `${env.WEB_URL}${contract.auth.oauth.callback.path}` as `${string}{${string}}${string}`,
-        // @see [OAuth Popup Flow] Configures the backend to redirect the user to the frontend callback page upon successful authentication.
-        callbackURL: `${env.WEB_URL}${OAUTH_POPUP_CALLBACK_PATH}`,
         google: {
             clientId: env.GOOGLE_CLIENT_ID,
             clientSecret: env.GOOGLE_CLIENT_SECRET,

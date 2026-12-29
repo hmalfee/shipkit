@@ -1,10 +1,10 @@
 import { createOAuthPopupHandler } from '@shipkit/auth/oauth-popup/next';
-import { OAUTH_POPUP_CALLBACK_PATH } from '@shipkit/shared/constants';
 import { contract } from '@shipkit/shared/contract';
 import { createCatchAllRouter } from '@shipkit/shared/next/catch-all';
 import { createProxyHandler } from '@shipkit/shared/next/proxy-handler';
 
 import { env } from '@/env';
+import { OAUTH_POPUP_CALLBACK_PATH } from '@/lib/constants';
 
 import type { Routers } from '@shipkit/shared/next/catch-all';
 

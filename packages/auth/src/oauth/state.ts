@@ -7,31 +7,31 @@ import {
     setSignedCookie,
 } from '../cookies';
 import { constantTimeEqual, generateRandomString } from '../crypto';
+import { OAUTH_STATE_TTL_SECONDS } from './constants';
 
-const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 const stateKey = (state: string) => `oauth-state:${state}`;
 
 export type OAuthStatePayload = {
     oauthState: string;
     codeVerifier: string;
     callbackURL: string;
-    errorURL: string;
+    errorCallbackURL?: string;
     expiresAt: number;
 };
 
 export class OAuthStateError extends Error {
     readonly code: 'state_not_found' | 'state_invalid' | 'state_mismatch';
-    readonly errorURL?: string;
+    readonly errorCallbackURL?: string;
 
     constructor(
         code: OAuthStateError['code'],
         message: string,
-        errorURL?: string,
+        errorCallbackURL?: string,
     ) {
         super(message);
         this.name = 'OAuthStateError';
         this.code = code;
-        this.errorURL = errorURL;
+        this.errorCallbackURL = errorCallbackURL;
     }
 }
 
@@ -46,7 +46,7 @@ function getStateCookieSpec(config: Deps['config']) {
 
 export async function createOAuthState(
     deps: Pick<Deps, 'redis' | 'resHeaders' | 'config'>,
-    input: { callbackURL: string; errorURL: string },
+    input: { callbackURL: string; errorCallbackURL?: string },
 ): Promise<{ state: string; codeVerifier: string }> {
     const state = generateRandomString(32);
     const codeVerifier = generateRandomString(128);
@@ -56,7 +56,7 @@ export async function createOAuthState(
         oauthState: state,
         codeVerifier,
         callbackURL: input.callbackURL,
-        errorURL: input.errorURL,
+        errorCallbackURL: input.errorCallbackURL,
         expiresAt,
     };
 
@@ -111,7 +111,7 @@ export async function consumeOAuthState(
         throw new OAuthStateError(
             'state_mismatch',
             'OAuth state cookie mismatch.',
-            payload.errorURL,
+            payload.errorCallbackURL ?? payload.callbackURL,
         );
     }
 
@@ -119,7 +119,7 @@ export async function consumeOAuthState(
         throw new OAuthStateError(
             'state_mismatch',
             'OAuth state expired.',
-            payload.errorURL,
+            payload.errorCallbackURL ?? payload.callbackURL,
         );
     }
 

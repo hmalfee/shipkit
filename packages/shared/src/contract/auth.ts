@@ -33,6 +33,7 @@ export const auth = group('/auth', {
                 body: z.object({
                     email: z.email(),
                     callbackURL: z.string().optional(),
+                    errorCallbackURL: z.string().optional(),
                 }),
             })
             .errors({
@@ -62,6 +63,7 @@ export const auth = group('/auth', {
                     query: z.object({
                         token: z.string().min(32),
                         callbackURL: z.string().optional(),
+                        errorCallbackURL: z.string().optional(),
                     }),
                 })
                 .errors({
@@ -78,6 +80,10 @@ export const auth = group('/auth', {
             .mutation('/sign-in/{provider}')
             .input({
                 params: OauthProviderParamsSchema,
+                body: z.object({
+                    callbackURL: z.string().optional(),
+                    errorCallbackURL: z.string().optional(),
+                }),
             })
             .errors({
                 FORBIDDEN: {},

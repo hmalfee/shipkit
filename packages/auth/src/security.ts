@@ -41,8 +41,8 @@ function isTrustedOrigin(
 export function assertSafeRedirectURL(
     url: string | undefined,
     trustedOrigins: readonly string[],
-): string {
-    if (!url) return '/';
+): string | undefined {
+    if (!url) return undefined;
     if (!isTrustedOrigin(url, trustedOrigins, { allowRelativePaths: true })) {
         throw new AuthError('INVALID_CALLBACK_URL', 'Invalid callback URL.');
     }

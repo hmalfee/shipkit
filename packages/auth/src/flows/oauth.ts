@@ -16,7 +16,7 @@ import {
     createOAuthState,
     OAuthStateError,
 } from '../oauth/state';
-import { assertFormCsrf } from '../security';
+import { assertFormCsrf, assertSafeRedirectURL } from '../security';
 import { issueSession } from '../session';
 
 const OAUTH_CALLBACK_ERROR_CODES = {
@@ -40,16 +40,28 @@ export function createOAuth<
     TUser extends UserBase,
     TAccount extends AccountBase,
 >(deps: Deps<TUser, TAccount>) {
-    async function signIn(body: { provider: OAuthProviderId }) {
+    async function signIn(body: {
+        provider: OAuthProviderId;
+        callbackURL?: string;
+        errorCallbackURL?: string;
+    }) {
         assertFormCsrf(deps.reqHeaders, deps.config.trustedOrigins);
 
         const providers = resolveOAuthProviders(deps.config.oauth);
         const provider = providers[body.provider];
-        const { callbackURL, errorURL } = deps.config.oauth;
+        const callbackURL =
+            assertSafeRedirectURL(
+                body.callbackURL,
+                deps.config.trustedOrigins,
+            ) ?? '/';
+        const errorCallbackURL = assertSafeRedirectURL(
+            body.errorCallbackURL,
+            deps.config.trustedOrigins,
+        );
 
         const { state, codeVerifier } = await createOAuthState(deps, {
             callbackURL,
-            errorURL: errorURL ?? callbackURL,
+            errorCallbackURL,
         });
 
         const url = await provider.createAuthorizationURL({
@@ -68,9 +80,6 @@ export function createOAuth<
             error_description?: string;
         };
     }): Promise<RedirectResult> {
-        const defaultErrorURL =
-            deps.config.oauth.errorURL ?? deps.config.oauth.callbackURL;
-
         let stateData;
         try {
             stateData = await consumeOAuthState(deps, input.query.state);
@@ -78,7 +87,7 @@ export function createOAuth<
             if (err instanceof OAuthStateError) {
                 return {
                     redirectTo: appendRedirectError(
-                        err.errorURL ?? defaultErrorURL,
+                        err.errorCallbackURL ?? '/',
                         err.code,
                     ),
                     success: false,
@@ -87,11 +96,12 @@ export function createOAuth<
             throw err;
         }
 
-        const errorURL = stateData.errorURL || defaultErrorURL;
+        const errorCallbackURL =
+            stateData.errorCallbackURL ?? stateData.callbackURL;
         if (input.query.error) {
             return {
                 redirectTo: appendRedirectError(
-                    errorURL,
+                    errorCallbackURL,
                     input.query.error ===
                         OAUTH_CALLBACK_ERROR_CODES.AccessDenied
                         ? OAUTH_CALLBACK_ERROR_CODES.AccessDenied
@@ -103,7 +113,7 @@ export function createOAuth<
         if (!input.query.code) {
             return {
                 redirectTo: appendRedirectError(
-                    errorURL,
+                    errorCallbackURL,
                     OAUTH_CALLBACK_ERROR_CODES.NoCode,
                 ),
                 success: false,
@@ -123,7 +133,7 @@ export function createOAuth<
         } catch {
             return {
                 redirectTo: appendRedirectError(
-                    errorURL,
+                    errorCallbackURL,
                     OAUTH_CALLBACK_ERROR_CODES.InvalidCode,
                 ),
                 success: false,
@@ -134,7 +144,7 @@ export function createOAuth<
         if (!info) {
             return {
                 redirectTo: appendRedirectError(
-                    errorURL,
+                    errorCallbackURL,
                     OAUTH_CALLBACK_ERROR_CODES.UnableToGetUserInfo,
                 ),
                 success: false,
@@ -145,7 +155,7 @@ export function createOAuth<
         if (!parsedEmail.success) {
             return {
                 redirectTo: appendRedirectError(
-                    errorURL,
+                    errorCallbackURL,
                     OAUTH_CALLBACK_ERROR_CODES.InvalidEmail,
                 ),
                 success: false,
@@ -167,7 +177,7 @@ export function createOAuth<
             if (!user) {
                 return {
                     redirectTo: appendRedirectError(
-                        errorURL,
+                        errorCallbackURL,
                         OAUTH_CALLBACK_ERROR_CODES.UserNotFound,
                     ),
                     success: false,
@@ -180,7 +190,7 @@ export function createOAuth<
                 if (!info.emailVerified || !existingUser.emailVerified) {
                     return {
                         redirectTo: appendRedirectError(
-                            errorURL,
+                            errorCallbackURL,
                             OAUTH_CALLBACK_ERROR_CODES.AccountNotLinked,
                         ),
                         success: false,

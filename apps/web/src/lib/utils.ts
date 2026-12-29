@@ -1,5 +1,7 @@
 import type { Route } from 'next';
 
+import { AUTH_PATH } from './constants';
+
 /**
  * Only allow same-origin relative paths as redirect targets, and never send
  * someone back to the login page itself (which would just bounce them again
@@ -8,7 +10,6 @@ import type { Route } from 'next';
 export function sanitizeRedirect(
     redirect: string | string[] | undefined | null,
 ): Route {
-    const authRoute = '/auth' satisfies Route;
     const value = Array.isArray(redirect) ? redirect.join('/') : redirect;
 
     if (
@@ -19,7 +20,7 @@ export function sanitizeRedirect(
     ) {
         return '/';
     }
-    if (value === authRoute || value.startsWith(`${authRoute}/`)) {
+    if (value === AUTH_PATH || value.startsWith(`${AUTH_PATH}/`)) {
         return '/';
     }
 

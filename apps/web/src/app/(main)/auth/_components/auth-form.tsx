@@ -30,6 +30,7 @@ import {
 
 import { useCountdown } from '@/hooks/use-countdown';
 import { api } from '@/lib/api/client';
+import { AUTH_PATH } from '@/lib/constants';
 
 import { useAuthRedirect } from './auth-redirect-context';
 import { OAuthButtons } from './oauth-buttons';
@@ -88,7 +89,11 @@ function EmailStage({
             // (e.g. a stale closure or programmatic submit).
             if (isThrottledFor(value.email)) return;
             signIn.mutate({
-                body: { ...value, callbackURL: redirectPath },
+                body: {
+                    ...value,
+                    callbackURL: redirectPath,
+                    errorCallbackURL: AUTH_PATH,
+                },
             });
         },
     });
@@ -330,7 +335,11 @@ function OtpStage({
                     disabled={isBusy || countdown.isActive}
                     onClick={() =>
                         resend.mutate({
-                            body: { email, callbackURL: redirectPath },
+                            body: {
+                                email,
+                                callbackURL: redirectPath,
+                                errorCallbackURL: AUTH_PATH,
+                            },
                         })
                     }
                 >

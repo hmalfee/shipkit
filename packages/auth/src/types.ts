@@ -84,6 +84,10 @@ export type OtpConfig = {
     allowedAttempts: number;
 };
 
+type EmailSignInConfig = {
+    verifyURL: string;
+};
+
 export type ChangeEmailConfig = {
     maxVerificationSends: number;
     windowDays: number;
@@ -99,7 +103,7 @@ export type SessionConfig = {
 type OnSendSignInEmail = (payload: {
     email: string;
     otp: string;
-    magicLink: { token: string; callbackURL: string };
+    magicLink: { token: string; url: string };
     expiresInMinutes: number;
 }) => Promise<void>;
 
@@ -126,6 +130,7 @@ export type AuthConfig = {
     cookieDomain?: string;
     session?: Partial<SessionConfig>;
     otp?: Partial<OtpConfig>;
+    emailSignIn: EmailSignInConfig;
     changeEmail?: Partial<ChangeEmailConfig>;
     oauth: OAuthConfig;
     onSendSignInEmail: OnSendSignInEmail;
