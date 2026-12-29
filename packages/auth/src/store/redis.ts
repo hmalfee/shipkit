@@ -25,11 +25,17 @@ function ttlSecondsFrom(expiresAtMs: number, now = Date.now()): number {
     return Math.ceil((expiresAtMs - now) / 1000);
 }
 
+const userDateColumnsCache = new WeakMap<UsersTable, readonly string[]>();
+
 /** Finds every Drizzle column whose JS value is a `Date` so custom timestamp columns revive automatically. */
-export function getUserDateColumns(table: UsersTable): string[] {
-    return Object.entries(getTableColumns(table))
+export function getUserDateColumns(table: UsersTable): readonly string[] {
+    const cached = userDateColumnsCache.get(table);
+    if (cached) return cached;
+    const columns = Object.entries(getTableColumns(table))
         .filter(([, column]) => column.dataType === 'date')
         .map(([key]) => key);
+    userDateColumnsCache.set(table, columns);
+    return columns;
 }
 
 function hydrateSessionData<TUser extends UserBase>(
