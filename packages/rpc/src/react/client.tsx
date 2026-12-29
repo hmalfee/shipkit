@@ -69,11 +69,18 @@ type InputSlotSchemas<U> =
           }
         : unknown;
 
-type WithInputSchema<T> =
-    UnwrapContract<T> extends ProcedureContract<infer U, AnySchema, ErrorMap>
+type WithInput<TContract, A extends unknown[]> =
+    UnwrapContract<TContract> extends ProcedureContract<
+        infer U,
+        AnySchema,
+        ErrorMap
+    >
         ? [U] extends [InitialInputSchema]
             ? unknown
-            : { schema: U & InputSlotSchemas<U> }
+            : {
+                  schema: U & InputSlotSchemas<U>;
+                  $inferInput: A[0];
+              }
         : unknown;
 
 type MutationVars<TContract, A extends unknown[]> =
@@ -93,7 +100,7 @@ type EnhancedClient<TClient, TContract> = TClient extends (
     ...args: infer A
 ) => infer R
     ? ProcedureType<TContract> extends 'query'
-        ? WithInputSchema<TContract> & {
+        ? WithInput<TContract, A> & {
               $inferOutput: Awaited<R>;
               useQuery: undefined extends A[0]
                   ? {
@@ -123,7 +130,7 @@ type EnhancedClient<TClient, TContract> = TClient extends (
                   : (input: A[0], onData: (data: Awaited<R>) => void) => void;
           }
         : ProcedureType<TContract> extends 'mutation'
-          ? WithInputSchema<TContract> & {
+          ? WithInput<TContract, A> & {
                 $inferOutput: Awaited<R>;
                 useMutation: (
                     opts?: MutationHookOpts<
