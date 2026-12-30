@@ -1,6 +1,6 @@
 import type { TablesRelationalConfig } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import type { OAuthConfig, OAuthProviderId } from './oauth/providers';
+import type { OAuthConfig, OAuthProvider } from './oauth/providers';
 import type {
     AccountsTable,
     DrizzleStore,
@@ -35,7 +35,7 @@ export type Database = PgDatabase<
     TablesRelationalConfig
 >;
 
-export type { OAuthProviderId };
+export type { OAuthProvider };
 
 /**
  * Core columns `@shipkit/auth` reads/writes on `users`.

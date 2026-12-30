@@ -21,7 +21,7 @@ export type {
     AuthConfig,
     CreateAuthContext,
     Database,
-    OAuthProviderId,
+    OAuthProvider,
     Session,
     SessionData,
     UserBase,

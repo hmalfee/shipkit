@@ -1,5 +1,5 @@
+import type { OAuthProviderAdapter, OAuthUserInfo } from '.';
 import type { OAuthTokens } from '../client';
-import type { OAuthProvider, OAuthUserInfo } from './index';
 
 import {
     buildAuthorizationURL,
@@ -38,7 +38,7 @@ export function createGoogleProvider(opts: {
     clientSecret: string;
     redirectURI: string;
     hd?: string;
-}): OAuthProvider {
+}): OAuthProviderAdapter {
     return {
         id: 'google',
         createAuthorizationURL({ state, codeVerifier }) {

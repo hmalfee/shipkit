@@ -7,8 +7,8 @@ import {
     setSignedCookie,
 } from '../cookies';
 import { constantTimeEqual, generateRandomString } from '../crypto';
-import { OAUTH_STATE_TTL_SECONDS } from './constants';
 
+const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 const stateKey = (state: string) => `oauth-state:${state}`;
 
 export type OAuthStatePayload = {
@@ -19,12 +19,21 @@ export type OAuthStatePayload = {
     expiresAt: number;
 };
 
+export const OAUTH_STATE_ERROR_CODES = {
+    StateNotFound: 'state_not_found',
+    StateInvalid: 'state_invalid',
+    StateMismatch: 'state_mismatch',
+} as const;
+
+type OAuthStateErrorCode =
+    (typeof OAUTH_STATE_ERROR_CODES)[keyof typeof OAUTH_STATE_ERROR_CODES];
+
 export class OAuthStateError extends Error {
-    readonly code: 'state_not_found' | 'state_invalid' | 'state_mismatch';
+    readonly code: OAuthStateErrorCode;
     readonly errorCallbackURL?: string;
 
     constructor(
-        code: OAuthStateError['code'],
+        code: OAuthStateErrorCode,
         message: string,
         errorCallbackURL?: string,
     ) {
@@ -88,19 +97,28 @@ export async function consumeOAuthState(
     expireCookie(deps.resHeaders, cookieSpec);
 
     if (!stateParam) {
-        throw new OAuthStateError('state_not_found', 'State not found.');
+        throw new OAuthStateError(
+            OAUTH_STATE_ERROR_CODES.StateNotFound,
+            'State not found.',
+        );
     }
 
     const row = await deps.redis.consumeVerification(stateKey(stateParam));
     if (!row) {
-        throw new OAuthStateError('state_mismatch', 'OAuth state not found.');
+        throw new OAuthStateError(
+            OAUTH_STATE_ERROR_CODES.StateMismatch,
+            'OAuth state not found.',
+        );
     }
 
     let payload: OAuthStatePayload;
     try {
         payload = JSON.parse(row.value) as OAuthStatePayload;
     } catch {
-        throw new OAuthStateError('state_invalid', 'Invalid OAuth state data.');
+        throw new OAuthStateError(
+            OAUTH_STATE_ERROR_CODES.StateInvalid,
+            'Invalid OAuth state data.',
+        );
     }
 
     if (
@@ -109,7 +127,7 @@ export async function consumeOAuthState(
         !constantTimeEqual(payload.oauthState, stateParam)
     ) {
         throw new OAuthStateError(
-            'state_mismatch',
+            OAUTH_STATE_ERROR_CODES.StateMismatch,
             'OAuth state cookie mismatch.',
             payload.errorCallbackURL ?? payload.callbackURL,
         );
@@ -117,7 +135,7 @@ export async function consumeOAuthState(
 
     if (payload.expiresAt <= Date.now()) {
         throw new OAuthStateError(
-            'state_mismatch',
+            OAUTH_STATE_ERROR_CODES.StateMismatch,
             'OAuth state expired.',
             payload.errorCallbackURL ?? payload.callbackURL,
         );

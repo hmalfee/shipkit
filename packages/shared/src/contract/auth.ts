@@ -1,7 +1,9 @@
 import z from 'zod';
 
 import { group, route } from '@shipkit/rpc/contract';
-import { OAUTH_PROVIDER_IDS, OTP_LENGTH } from '@shipkit/shared/constants';
+import { OTP_LENGTH } from '@shipkit/shared/constants';
+
+import type { OAuthProvider } from '@shipkit/auth';
 
 const UserSchema = z.object({
     id: z.string(),
@@ -21,7 +23,10 @@ const OtpBodySchema = z.object({
 });
 
 const OauthProviderParamsSchema = z.object({
-    provider: z.enum(OAUTH_PROVIDER_IDS),
+    provider: z.enum(['google'] as const satisfies readonly [
+        OAuthProvider,
+        ...OAuthProvider[],
+    ]),
 });
 
 export const auth = group('/auth', {

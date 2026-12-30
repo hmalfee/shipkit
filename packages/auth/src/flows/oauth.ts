@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type {
     AccountBase,
     Deps,
-    OAuthProviderId,
+    OAuthProvider,
     RedirectResult,
     UserBase,
 } from '../types';
@@ -14,15 +14,14 @@ import { resolveOAuthProviders } from '../oauth/providers';
 import {
     consumeOAuthState,
     createOAuthState,
+    OAUTH_STATE_ERROR_CODES,
     OAuthStateError,
 } from '../oauth/state';
 import { assertFormCsrf, assertSafeRedirectURL } from '../security';
 import { issueSession } from '../session';
 
 const OAUTH_CALLBACK_ERROR_CODES = {
-    StateNotFound: 'state_not_found',
-    StateInvalid: 'state_invalid',
-    StateMismatch: 'state_mismatch',
+    ...OAUTH_STATE_ERROR_CODES,
     AccessDenied: 'access_denied',
     ProviderError: 'provider_error',
     NoCode: 'no_code',
@@ -41,7 +40,7 @@ export function createOAuth<
     TAccount extends AccountBase,
 >(deps: Deps<TUser, TAccount>) {
     async function signIn(body: {
-        provider: OAuthProviderId;
+        provider: OAuthProvider;
         callbackURL?: string;
         errorCallbackURL?: string;
     }) {
@@ -72,7 +71,7 @@ export function createOAuth<
     }
 
     async function callback(input: {
-        provider: OAuthProviderId;
+        provider: OAuthProvider;
         query: {
             code?: string;
             state?: string;

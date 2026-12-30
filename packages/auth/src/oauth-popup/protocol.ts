@@ -21,7 +21,11 @@ export type OAuthPopupErrorCode =
  * attacker-controllable, so only a short, validated code crosses the wire.
  */
 export type OAuthPopupPayload =
-    { success: true; data: null } | { success: false; error: { code: string } };
+    | { success: true; data: null }
+    | {
+          success: false;
+          error: { code: OAuthPopupErrorCode | (string & {}) };
+      };
 
 export interface OAuthPopupMessage {
     type: typeof OAUTH_POPUP_MESSAGE_TYPE;
@@ -37,7 +41,9 @@ export const isValidNonce = (value: unknown): value is string =>
     typeof value === 'string' && NONCE_PATTERN.test(value);
 
 /** Returns `code` if it is a short, safe identifier, else the generic failure code. */
-export function toSafeErrorCode(code: unknown): string {
+export function toSafeErrorCode(
+    code: unknown,
+): OAuthPopupErrorCode | (string & {}) {
     const trimmed = typeof code === 'string' ? code.trim() : '';
     return ERROR_CODE_PATTERN.test(trimmed)
         ? trimmed

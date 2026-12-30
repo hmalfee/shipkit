@@ -5,12 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import {
-    OAUTH_POPUP_ERROR_CODES,
-    POPUP_SIZES,
-    useOAuthPopup,
-} from '@shipkit/auth/oauth-popup/react';
-import { OAUTH_PROVIDERS } from '@shipkit/shared/constants';
+import { POPUP_SIZES, useOAuthPopup } from '@shipkit/auth/oauth-popup/react';
 import {
     Alert,
     AlertDescription,
@@ -24,12 +19,22 @@ import { OAUTH_POPUP_CALLBACK_PATH } from '@/lib/constants';
 
 import type { OAuthCallbackErrorCode } from '@shipkit/auth';
 import type { OAuthPopupErrorCode } from '@shipkit/auth/oauth-popup/react';
-import type { OAUTH_PROVIDER_IDS } from '@shipkit/shared/constants';
 
 import { useAuthRedirect } from './auth-redirect-context';
 
-type OAuthProviderId = (typeof OAUTH_PROVIDER_IDS)[number];
+type OAuthProvider =
+    (typeof api.auth.oauth.signIn.$inferInput)['params']['provider'];
 type OAuthErrorCode = OAuthPopupErrorCode | OAuthCallbackErrorCode;
+
+interface OAuthProviderMeta {
+    label: string;
+    invertInDark?: boolean;
+}
+
+// Set invertInDark: true for providers whose default.svg is dark and vanishes on dark backgrounds
+const OAUTH_PROVIDER_META: Record<OAuthProvider, OAuthProviderMeta> = {
+    google: { label: 'Google' },
+};
 
 interface OAuthErrorCopy {
     title: string;
@@ -47,21 +52,21 @@ const GENERIC_FAILURE_COPY: OAuthErrorCopy = {
 };
 
 const OAUTH_ERROR_COPY: Record<OAuthErrorCode, OAuthErrorCopy> = {
-    [OAUTH_POPUP_ERROR_CODES.Closed]: {
+    popup_closed: {
         title: 'Sign-in cancelled',
         description: 'The sign-in window was closed before you finished.',
     },
-    [OAUTH_POPUP_ERROR_CODES.Blocked]: {
+    popup_blocked: {
         title: 'Popup blocked',
         description:
             'Your browser blocked the sign-in window. Allow popups for this site and try again.',
     },
-    [OAUTH_POPUP_ERROR_CODES.Timeout]: SESSION_EXPIRED_COPY,
-    [OAUTH_POPUP_ERROR_CODES.UrlError]: {
+    popup_timeout: SESSION_EXPIRED_COPY,
+    url_error: {
         title: "Couldn't start sign-in",
         description: 'We could not reach the provider. Please try again.',
     },
-    [OAUTH_POPUP_ERROR_CODES.Failed]: GENERIC_FAILURE_COPY,
+    authentication_failed: GENERIC_FAILURE_COPY,
     access_denied: {
         title: 'Sign-in cancelled',
         description: 'You cancelled sign-in before it finished.',
@@ -86,9 +91,6 @@ const OAUTH_ERROR_COPY: Record<OAuthErrorCode, OAuthErrorCopy> = {
     user_not_found: GENERIC_FAILURE_COPY,
 };
 
-// Providers whose default.svg is dark and vanishes on dark backgrounds
-const INVERT_IN_DARK = new Set<OAuthProviderId>([]);
-
 export function OAuthButtons() {
     const router = useRouter();
     const redirectPath = useAuthRedirect();
@@ -97,19 +99,19 @@ export function OAuthButtons() {
         callbackPath: OAUTH_POPUP_CALLBACK_PATH,
     });
     const [pendingProvider, setPendingProvider] =
-        useState<OAuthProviderId | null>(null);
+        useState<OAuthProvider | null>(null);
 
     const oauthSignInMutation = api.auth.oauth.signIn.useMutation();
 
-    const handleOAuthClick = async (provider: OAuthProviderId) => {
+    const handleOAuthClick = async (provider: OAuthProvider) => {
         setPendingProvider(provider);
 
         const result = await openOAuthPopup(
-            () =>
+            (callbackURL) =>
                 oauthSignInMutation
                     .mutateAsync({
                         params: { provider },
-                        body: { callbackURL: OAUTH_POPUP_CALLBACK_PATH },
+                        body: { callbackURL },
                     })
                     .then((data) => data.url),
             POPUP_SIZES.compact,
@@ -144,37 +146,43 @@ export function OAuthButtons() {
                 </Alert>
             )}
 
-            {Object.entries(OAUTH_PROVIDERS).map(([key, value]) => (
-                <Button
-                    key={key}
-                    onClick={() => handleOAuthClick(value)}
-                    disabled={oneAuthInProgress}
-                    variant="outline"
-                    className="w-full"
-                >
-                    {pendingProvider === value ? (
-                        <Loader2 className="animate-spin" />
-                    ) : (
-                        <Image
-                            src={`https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/${value}/default.svg`}
-                            alt=""
-                            width={16}
-                            height={16}
-                            priority
-                            className={cn(
-                                'size-4',
-                                INVERT_IN_DARK.has(value) && 'dark:invert',
+            {(Object.keys(OAUTH_PROVIDER_META) as OAuthProvider[]).map(
+                (provider) => {
+                    const { label, invertInDark } =
+                        OAUTH_PROVIDER_META[provider];
+                    return (
+                        <Button
+                            key={provider}
+                            onClick={() => handleOAuthClick(provider)}
+                            disabled={oneAuthInProgress}
+                            variant="outline"
+                            className="w-full"
+                        >
+                            {pendingProvider === provider ? (
+                                <Loader2 className="animate-spin" />
+                            ) : (
+                                <Image
+                                    src={`https://cdn.jsdelivr.net/gh/glincker/thesvg@main/public/icons/${provider}/default.svg`}
+                                    alt=""
+                                    width={16}
+                                    height={16}
+                                    priority
+                                    className={cn(
+                                        'size-4',
+                                        invertInDark && 'dark:invert',
+                                    )}
+                                    aria-hidden="true"
+                                />
                             )}
-                            aria-hidden="true"
-                        />
-                    )}
-                    <span>
-                        {pendingProvider === value
-                            ? `Connecting to ${key}...`
-                            : `Continue with ${key}`}
-                    </span>
-                </Button>
-            ))}
+                            <span>
+                                {pendingProvider === provider
+                                    ? `Connecting to ${label}...`
+                                    : `Continue with ${label}`}
+                            </span>
+                        </Button>
+                    );
+                },
+            )}
         </div>
     );
 }

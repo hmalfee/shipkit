@@ -1,5 +1,3 @@
-import type { OAuthProviderId } from '@shipkit/auth';
-
 export const USER_ROLES = {
     User: 'user',
     Admin: 'admin',
@@ -10,15 +8,6 @@ export type UserRole = (typeof USER_ROLES)[keyof typeof USER_ROLES];
 export const USER_ROLE_VALUES = Object.values(USER_ROLES) as [
     UserRole,
     ...UserRole[],
-];
-
-export const OAUTH_PROVIDERS = {
-    Google: 'google',
-} as const satisfies Record<string, OAuthProviderId>;
-
-export const OAUTH_PROVIDER_IDS = Object.values(OAUTH_PROVIDERS) as [
-    (typeof OAUTH_PROVIDERS)[keyof typeof OAUTH_PROVIDERS],
-    ...(typeof OAUTH_PROVIDERS)[keyof typeof OAUTH_PROVIDERS][],
 ];
 
 export const ALLOWED_HTTP_METHODS = [

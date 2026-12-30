@@ -8,11 +8,11 @@ const providerFactories = {
     // github: createGitHubProvider,  <-- only line to add/remove
 } as const;
 
-export type OAuthProviderId = keyof typeof providerFactories;
+export type OAuthProvider = keyof typeof providerFactories;
 
 /** Each provider factory's own options, minus the framework-managed `redirectURI`. */
 type OAuthProviderConfigMap = {
-    [K in OAuthProviderId]: Omit<
+    [K in OAuthProvider]: Omit<
         Parameters<(typeof providerFactories)[K]>[0],
         'redirectURI'
     >;
@@ -30,8 +30,8 @@ export type OAuthUserInfo = {
     image: string | null;
 };
 
-export type OAuthProvider = {
-    id: OAuthProviderId;
+export type OAuthProviderAdapter = {
+    id: OAuthProvider;
     createAuthorizationURL(input: {
         state: string;
         codeVerifier: string;
@@ -45,7 +45,7 @@ export type OAuthProvider = {
 
 export function resolveOAuthProviders(
     oauth: OAuthConfig,
-): Record<OAuthProviderId, OAuthProvider> {
+): Record<OAuthProvider, OAuthProviderAdapter> {
     const { redirectURITemplate } = oauth;
     if (!redirectURITemplate || !/\{[^}]+\}/.test(redirectURITemplate)) {
         throw new AuthError(
@@ -55,10 +55,10 @@ export function resolveOAuthProviders(
     }
 
     return Object.fromEntries(
-        (Object.keys(providerFactories) as OAuthProviderId[]).map((id) => {
+        (Object.keys(providerFactories) as OAuthProvider[]).map((id) => {
             const factory = providerFactories[id] as (
                 opts: Record<string, unknown>,
-            ) => OAuthProvider;
+            ) => OAuthProviderAdapter;
             return [
                 id,
                 factory({
@@ -67,5 +67,5 @@ export function resolveOAuthProviders(
                 }),
             ];
         }),
-    ) as Record<OAuthProviderId, OAuthProvider>;
+    ) as Record<OAuthProvider, OAuthProviderAdapter>;
 }

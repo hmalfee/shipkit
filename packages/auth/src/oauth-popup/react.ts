@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { OAuthPopupPayload } from './protocol';
+import type { OAuthPopupErrorCode, OAuthPopupPayload } from './protocol';
 
-import { OAUTH_STATE_TTL_SECONDS } from '../oauth/constants';
 import {
     OAUTH_POPUP_CHANNEL,
     OAUTH_POPUP_ERROR_CODES,
@@ -12,8 +11,7 @@ import {
     parseOAuthPopupMessage,
 } from './protocol';
 
-export { OAUTH_POPUP_ERROR_CODES };
-export type { OAuthPopupErrorCode } from './protocol';
+export type { OAuthPopupErrorCode };
 
 export interface PopupWindowOptions {
     width?: number;
@@ -32,11 +30,12 @@ const POLL_INTERVAL_MS = 500;
 // After the popup reports `closed`, wait before declaring it cancelled so an
 // in-flight success message (it posts and closes immediately) can win the race.
 const CLOSED_GRACE_MS = 500;
-// Settle slightly before the nonce cookie and Redis OAuth state expire.
-const POPUP_TIMEOUT_MS = (OAUTH_STATE_TTL_SECONDS - 30) * 1000;
+const NONCE_TTL_SECONDS = 10 * 60;
+// Settle slightly before the nonce cookie expires.
+const POPUP_TIMEOUT_MS = (NONCE_TTL_SECONDS - 30) * 1000;
 
 const failure = (
-    code: string,
+    code: OAuthPopupErrorCode | (string & {}),
 ): Extract<OAuthPopupPayload, { success: false }> => ({
     success: false,
     error: { code },
@@ -76,7 +75,7 @@ function startFlow(callbackPath: string): string {
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
         b.toString(16).padStart(2, '0'),
     ).join('');
-    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${OAUTH_STATE_TTL_SECONDS}; Path=${callbackPath}; SameSite=Lax${getSecureAttr()}`;
+    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${NONCE_TTL_SECONDS}; Path=${callbackPath}; SameSite=Lax${getSecureAttr()}`;
     return nonce;
 }
 
@@ -94,7 +93,9 @@ const endFlow = (callbackPath: string) => {
  */
 export function useOAuthPopup({ callbackPath }: { callbackPath: string }) {
     const [isPopupOpen, setIsPopupOpen] = useState(false);
-    const [error, setError] = useState<{ code: string } | undefined>();
+    const [error, setError] = useState<
+        { code: OAuthPopupErrorCode | (string & {}) } | undefined
+    >();
     // Cancels the in-flight attempt (if any).
     const cancelRef = useRef<(() => void) | null>(null);
 
@@ -105,7 +106,7 @@ export function useOAuthPopup({ callbackPath }: { callbackPath: string }) {
 
     const openOAuthPopup = useCallback(
         (
-            getUrl: () => Promise<string> | string,
+            getUrl: (callbackPath: string) => Promise<string> | string,
             options?: PopupWindowOptions,
         ): Promise<OAuthPopupPayload> => {
             cancelRef.current?.(); // one attempt at a time
@@ -210,9 +211,9 @@ export function useOAuthPopup({ callbackPath }: { callbackPath: string }) {
                 setIsPopupOpen(true);
 
                 // Fetch the provider URL, then navigate the already-open popup.
-                // `then(getUrl)` also routes synchronous throws to the catch.
+                // Calling inside `then` also routes synchronous throws to catch.
                 Promise.resolve()
-                    .then(getUrl)
+                    .then(() => getUrl(callbackPath))
                     .then((url) => {
                         if (!settled) popup.location.href = toHttpUrl(url);
                     })
