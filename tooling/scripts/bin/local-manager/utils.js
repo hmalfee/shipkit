@@ -1,60 +1,172 @@
 import net from 'node:net';
 import os from 'node:os';
 
-import { $, chalk, echo, fs } from 'zx';
+import { $, chalk, echo, fs, path } from 'zx';
+
+const REAL_UID = process.env.SUDO_UID ?? process.getuid?.() ?? 'default';
+
+/** Per-user state directory shared by local-manager and the proxy daemon. */
+export const STATE_DIR = path.join(
+    os.tmpdir(),
+    `shipkit-local-proxy-${REAL_UID}`,
+);
+export const SESSIONS_DIR = path.join(STATE_DIR, 'sessions');
+export const SESSIONS_LOCK_DIR = path.join(STATE_DIR, 'sessions.lock');
+export const ROUTES_FILE = path.join(STATE_DIR, 'routes.json');
+export const ROUTES_LOCK_DIR = path.join(STATE_DIR, 'routes.lock');
+export const PROXY_LOCK_DIR = path.join(STATE_DIR, 'proxy.lock');
+export const PROXY_LOG_FILE = path.join(STATE_DIR, 'proxy.log');
+
+/** Header used by proxy-client to query the daemon's health JSON without hijacking app paths. */
+export const HEALTH_HEADER = 'x-local-proxy-check';
+
+/** Distinct daemon exit codes so proxy-client reacts deterministically instead of parsing logs. */
+export const EXIT_EACCES = 77;
+export const EXIT_EADDRINUSE = 98;
+
+/** Ensures the state directory exists with owner-only permissions (0o700). */
+export async function ensureStateDir(dir = STATE_DIR) {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+}
+
+/** Lightweight alive check via `/proc/<pid>` — sends no signals. */
+export function isAlivePid(pid) {
+    return Number.isInteger(pid) && pid > 0 && fs.existsSync(`/proc/${pid}`);
+}
+
+/** Chowns paths back to the invoking user when running under sudo. */
+export function fixOwnership(...paths) {
+    if (process.getuid?.() !== 0) return;
+    const uid = Number.parseInt(process.env.SUDO_UID ?? '', 10);
+    const gid = Number.parseInt(process.env.SUDO_GID ?? '', 10);
+    if (Number.isNaN(uid) || Number.isNaN(gid)) return;
+    for (const p of paths) {
+        try {
+            fs.chownSync(p, uid, gid);
+        } catch {}
+    }
+}
+
+/** Reads the last blank-line-separated section of a log file for error diagnostics. */
+export async function readLogTail(logPath) {
+    const log = await fs.readFile(logPath, 'utf8').catch(() => null);
+    if (!log) return '';
+    const sections = log.trim().split(/\n\s*\n/);
+    const lastSection = sections[sections.length - 1]?.trim();
+    return lastSection ? '\n\n' + lastSection : '';
+}
 
 /** Shell helper: runs quietly, never throws — callers check exitCode. */
 export function run(strings, ...vals) {
     return $({ nothrow: true })(strings, ...vals).quiet();
 }
 
-/** Sync twin of {@link run}, for `process.on('exit')` handlers (no await there). */
-export function runSync(strings, ...vals) {
-    return $.sync({ stdio: 'ignore', nothrow: true })(strings, ...vals);
-}
-
 /**
- * Prints sudo setup instructions and exits(1). Shared by ensureSocat/ensureProxy
- * in portless.js — same layout, different warning/command/context lines.
+ * Prints setup instructions and exits(1). Shared by privilege checks in
+ * proxy-client.js.
  */
-export function failSudoSetup(warning, sudoersCmd, contextLines = []) {
+export function failSudoSetup(warning, commands, contextLines = []) {
     echo(chalk.yellow(warning));
     for (const line of contextLines) echo(chalk.white(line));
     echo(
         chalk.white(
-            `${contextLines.length ? '\n' : ''}Run this once, then re-run your command:\n`,
+            `${contextLines.length ? '\n' : ''}Run one of these once, then re-run your command:\n`,
         ),
     );
-    echo(chalk.cyan(`  ${sudoersCmd}`));
+    const list = Array.isArray(commands) ? commands : [commands];
+    for (const cmd of list) {
+        if (cmd.label) echo(chalk.white(`  ${cmd.label}`));
+        echo(chalk.cyan(`    ${cmd.command ?? cmd}`));
+    }
     echo('');
     process.exit(1);
 }
 
+const STALE_LOCK_GRACE_MS = 2000;
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
+let lockSeq = 0;
+
+function sleepSync(ms) {
+    Atomics.wait(SLEEP_BUF, 0, 0, ms);
+}
+
+function lockRetryDelayMs() {
+    return 15 + Math.floor(Math.random() * 20);
+}
+
+function readLockOwner(pidFile) {
+    try {
+        const parsed = Number.parseInt(fs.readFileSync(pidFile, 'utf8'), 10);
+        return Number.isNaN(parsed) ? null : parsed;
+    } catch {
+        return null;
+    }
+}
+
+function isLockStale(lockDir, pidFile) {
+    const ownerPid = readLockOwner(pidFile);
+    if (ownerPid !== null) return !isAlivePid(ownerPid);
+    // No pid file yet: wait out the grace window so waiters never steal a
+    // brand-new lock between mkdir() and writeFileSync(pidFile).
+    try {
+        return Date.now() - fs.statSync(lockDir).mtimeMs >= STALE_LOCK_GRACE_MS;
+    } catch {
+        return false;
+    }
+}
+
+function tryRemoveStaleLock(lockDir, pidFile) {
+    if (!isLockStale(lockDir, pidFile)) return false;
+    try {
+        fs.unlinkSync(pidFile);
+    } catch {}
+    try {
+        fs.rmdirSync(lockDir);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function acquireLockOnce(lockDir, pidFile) {
+    fs.mkdirSync(lockDir);
+    const token = `${process.pid}:${Date.now()}:${++lockSeq}`;
+    fs.writeFileSync(pidFile, token, { mode: 0o644 });
+    return token;
+}
+
+function releaseLock(lockDir, pidFile, token) {
+    try {
+        if (fs.readFileSync(pidFile, 'utf8').trim() !== token) return;
+    } catch {
+        return;
+    }
+    try {
+        fs.unlinkSync(pidFile);
+    } catch {}
+    try {
+        fs.rmdirSync(lockDir);
+    } catch {}
+}
+
 /**
  * Runs `fn` under a `mkdir`-based lock at `lockDir` (atomic on local FS).
- * A pid file lets a waiter detect a crashed holder and steal the lock.
+ * A `pid` file stored *inside* `lockDir` holds `pid:timestamp:seq` so waiters
+ * never steal a brand-new lock (grace window when `pid` isn't written yet) and
+ * holders only ever release their own acquisition.
  * Gives up after 15s and runs `fn` unlocked.
  */
 export async function withLock(lockDir, fn) {
-    const pidFile = lockDir + '.pid';
+    const pidFile = path.join(lockDir, 'pid');
     const deadline = Date.now() + 15_000;
+    let token = null;
     while (true) {
         try {
-            await fs.mkdir(lockDir);
-            await fs.writeFile(pidFile, String(process.pid)).catch(() => {});
+            token = acquireLockOnce(lockDir, pidFile);
             break;
         } catch (err) {
             if (err.code !== 'EEXIST') throw err;
-            // Stale lock: pid file missing/unreadable, or owner no longer alive.
-            const ownerPid = parseInt(
-                await fs.readFile(pidFile, 'utf8').catch(() => ''),
-                10,
-            );
-            if (isNaN(ownerPid) || !fs.existsSync(`/proc/${ownerPid}`)) {
-                await fs.remove(lockDir).catch(() => {});
-                await fs.remove(pidFile).catch(() => {});
-                continue;
-            }
+            if (tryRemoveStaleLock(lockDir, pidFile)) continue;
             if (Date.now() > deadline) {
                 echo(
                     chalk.yellow(
@@ -63,14 +175,42 @@ export async function withLock(lockDir, fn) {
                 );
                 break;
             }
-            await new Promise((r) => setTimeout(r, 200));
+            await new Promise((r) => setTimeout(r, lockRetryDelayMs()));
         }
     }
     try {
-        await fn();
+        return await fn();
     } finally {
-        await fs.remove(lockDir).catch(() => {});
-        await fs.remove(pidFile).catch(() => {});
+        if (token) releaseLock(lockDir, pidFile, token);
+    }
+}
+
+/**
+ * Synchronous twin of {@link withLock} for `process.once('exit')` handlers.
+ * Re-entrant when this same PID already holds the lock.
+ */
+export function withLockSync(lockDir, fn, { timeoutMs = 2000 } = {}) {
+    const pidFile = path.join(lockDir, 'pid');
+    const deadline = Date.now() + timeoutMs;
+    let token = null;
+    while (true) {
+        try {
+            token = acquireLockOnce(lockDir, pidFile);
+            break;
+        } catch (err) {
+            if (err.code !== 'EEXIST') throw err;
+            if (readLockOwner(pidFile) === process.pid) {
+                return fn();
+            }
+            if (tryRemoveStaleLock(lockDir, pidFile)) continue;
+            if (Date.now() > deadline) break;
+            sleepSync(lockRetryDelayMs());
+        }
+    }
+    try {
+        return fn();
+    } finally {
+        if (token) releaseLock(lockDir, pidFile, token);
     }
 }
 
@@ -156,10 +296,10 @@ export async function allocatePorts(count) {
  * Parses `--sslip`, `--name <value>` (repeatable), `--persist`
  * (order-independent, must precede the command), plus `ENABLE_SSLIP` env fallback.
  *
- * Note on ports: with zero or one `--name`, the command runs under
- * `portless run` and receives a single `PORT`. With two or more, it runs
- * directly and receives one `<NAME>_PORT` per name and no `PORT`. Going from
- * two names back to one therefore breaks anything reading `<NAME>_PORT`.
+ * Note on ports: with zero or one `--name`, the command receives a single
+ * `PORT` (and `HOST=127.0.0.1`). With two or more, it receives one
+ * `<NAME>_PORT` per name and no `PORT`. Going from two names back to one
+ * therefore breaks anything reading `<NAME>_PORT`.
  *
  * @returns {{mode:'sslip'|'local', names:string[], persist:boolean, command:string[]}}
  */
@@ -193,23 +333,4 @@ export function parseMode(rawArgs) {
     const mode =
         sslipFlagged || process.env.ENABLE_SSLIP === '1' ? 'sslip' : 'local';
     return { mode, names, persist, command: args };
-}
-
-/**
- * Builds the `portless proxy start` argument list for the given mode.
- * In sslip mode the TLD is `<lanIp>.sslip.io`; in local mode it is `.local`.
- * Both disable TLS and listen on port 80.
- */
-export function proxyArgsFor(mode, lanIp) {
-    return mode === 'sslip'
-        ? [
-              'proxy',
-              'start',
-              '--tld',
-              `${lanIp}.sslip.io`,
-              '--no-tls',
-              '-p',
-              '80',
-          ]
-        : ['proxy', 'start', '--lan', '--no-tls', '-p', '80'];
 }

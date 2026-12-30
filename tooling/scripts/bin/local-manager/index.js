@@ -2,19 +2,18 @@
 import { $, chalk, echo, path } from 'zx';
 
 import { getWorkspaceRoot } from '../../lib/workspace.js';
-import { registerAliases } from './aliases.js';
-import { ensurePortless, ensureProxy, ensureSocat } from './portless.js';
+import { ensureProxy } from './proxy-client.js';
+import { pruneDeadRoutes, registerRoutes } from './routes.js';
 import {
+    claimSession,
     cleanupSession,
     cleanupSessionSync,
-    otherActiveSessions,
-    registerSession,
 } from './sessions.js';
 import {
     getLanIp,
     parseMode,
-    run,
     shellQuote,
+    toEnvKey,
     validateNames,
 } from './utils.js';
 import {
@@ -22,6 +21,60 @@ import {
     injectAppUrls,
     killStaleNextDev,
 } from './workspace-urls.js';
+
+const tag = (label, color = chalk.gray) => color(label.padEnd(7));
+
+function logProxyStatus(proxyInfo) {
+    const modeDetail =
+        proxyInfo.mode === 'sslip'
+            ? `sslip (${proxyInfo.tld})`
+            : proxyInfo.mdns === 'active'
+              ? `local · mdns active (${proxyInfo.lanIp})`
+              : proxyInfo.mdns === 'missing-avahi'
+                ? `local · mdns off (missing avahi-utils)`
+                : proxyInfo.mdns === 'daemon-stopped'
+                  ? `local · mdns off (avahi-daemon stopped)`
+                  : `local · loopback only`;
+    const transition =
+        proxyInfo.action === 'restarted' && proxyInfo.previousMode
+            ? ` (${proxyInfo.previousMode} → ${proxyInfo.mode})`
+            : '';
+    const priv =
+        proxyInfo.action === 'reused'
+            ? ''
+            : proxyInfo.privileged
+              ? ' · sudo'
+              : ' · unprivileged';
+    const actionColor =
+        proxyInfo.action === 'reused' ? chalk.gray : chalk.green;
+    echo(
+        `${tag('proxy', actionColor)}${proxyInfo.action} :${proxyInfo.port}${transition} · ${modeDetail}${priv}`,
+    );
+    if (proxyInfo.action !== 'reused') {
+        echo(`${tag('logs')}${chalk.gray(proxyInfo.logFile)}`);
+    }
+    if (proxyInfo.mdns === 'missing-avahi') {
+        echo(
+            `${tag('warn', chalk.yellow)}${chalk.yellow('avahi-publish-address not found — install with: sudo apt install avahi-utils (or your distro equivalent)')}`,
+        );
+    } else if (proxyInfo.mdns === 'daemon-stopped') {
+        echo(
+            `${tag('warn', chalk.yellow)}${chalk.yellow('avahi-daemon is not running — start it with: sudo systemctl enable --now avahi-daemon')}`,
+        );
+    }
+}
+
+function logRoute(hostname, port, envLabel, mode, lanIp) {
+    const lanNote =
+        mode === 'sslip'
+            ? chalk.gray('  [lan direct]')
+            : lanIp
+              ? chalk.gray('  [lan via mdns]')
+              : '';
+    echo(
+        `${tag('route', chalk.blue)}${chalk.cyan(`http://${hostname}`)} ${chalk.gray('→')} 127.0.0.1:${port}  ${chalk.gray(`(${envLabel}=${port})`)}${lanNote}`,
+    );
+}
 
 /**
  * Registers teardown for graceful signals and hard exits.
@@ -37,7 +90,14 @@ import {
 function installCleanup(session) {
     /** @type {Promise<void> | null} */
     let started = null;
-    const cleanup = () => (started ??= cleanupSession(session));
+    const cleanup = () =>
+        (started ??= cleanupSession(session).then(() => {
+            if (session.hostnames.length > 0) {
+                echo(
+                    `${tag('stop')}${chalk.gray(`removed ${session.hostnames.map((h) => `http://${h}`).join(', ')}`)}`,
+                );
+            }
+        }));
 
     // Fallback for exits that skip the async path (uncaught exception, a bare
     // process.exit()). 'exit' fires synchronously, hence the *Sync helper.
@@ -64,13 +124,22 @@ function installCleanup(session) {
 }
 
 /**
- * Entry point. Validates the environment, starts or reuses the shared proxy,
- * injects workspace URLs as environment variables, and then execs the user's
- * command. Depending on `--name` usage the command is wrapped in
- * `portless run` (zero or one name) or run directly with one static alias
- * and `<NAME>_PORT` per name (two or more).
+ * Entry point. Validates the environment, starts or reuses the built-in local
+ * proxy, injects workspace URLs as environment variables, registers route(s)
+ * in `routes.json`, and execs the user's command directly (receiving `PORT`
+ * for zero/one name or one `<NAME>_PORT` per name for two or more).
  */
 async function main() {
+    // Internal daemon entrypoint so `index.js` stays the sole bin entry.
+    if (process.argv[2] === '--__proxy') {
+        const { runProxy } = await import('./proxy.js');
+        await runProxy(process.argv.slice(3)).catch((err) => {
+            console.error(`local-proxy fatal error: ${err?.stack ?? err}`);
+            process.exit(1);
+        });
+        return;
+    }
+
     const {
         mode,
         names,
@@ -85,8 +154,6 @@ async function main() {
     const singleName = multi ? null : (names[0] ?? null);
 
     const rootDir = await getWorkspaceRoot();
-
-    await ensurePortless();
 
     const lanIp = getLanIp();
     if (!lanIp) {
@@ -105,38 +172,6 @@ async function main() {
         );
     }
 
-    // Proxy is shared machine-wide — two sessions can't run different modes.
-    // Fail loudly rather than silently switching the other session's mode.
-    const conflicts = (await otherActiveSessions()).filter(
-        (s) => s.mode !== mode,
-    );
-    if (conflicts.length > 0) {
-        echo(
-            chalk.red(
-                `Another running dev session on this machine is in "${conflicts[0].mode}" mode, ` +
-                    `but this one requested "${mode}".\n` +
-                    'The proxy is shared machine-wide and can only run one mode at a time.\n' +
-                    `Stop the other session(s) first, or match their mode ` +
-                    `(${conflicts[0].mode === 'sslip' ? 'pass --sslip' : 'drop --sslip'}).`,
-            ),
-        );
-        process.exit(1);
-    }
-
-    const sessionFile = await registerSession(mode);
-
-    const { nodeBin, portlessCli } = await ensureProxy(mode, lanIp);
-    const socatPid = mode === 'sslip' ? await ensureSocat(lanIp) : null;
-    /** @type {import('./sessions.js').SessionState} */
-    const session = {
-        sessionFile,
-        nodeBin,
-        portlessCli,
-        socatPid,
-        aliasNames: [],
-    };
-    await run`portless prune`;
-
     const packages = await discoverWorkspacePackages(rootDir);
     const currentPkg = packages.find(
         (p) => path.resolve(p.dir) === path.resolve(process.cwd()),
@@ -149,11 +184,6 @@ async function main() {
     const urlNames = new Set(packages.map((p) => p.shortName));
     for (const n of names) urlNames.add(n);
     injectAppUrls([...urlNames], mode, lanIp);
-
-    // Skip when any --name is given: likely docker sub-services, not Next.js —
-    // concurrent invocations from the same dir shouldn't race the lock file.
-    if (currentPkg && names.length === 0)
-        await killStaleNextDev(currentPkg.dir);
 
     process.env.NODE_OPTIONS = [
         process.env.NODE_OPTIONS,
@@ -172,11 +202,43 @@ async function main() {
         return;
     }
 
+    // Proxy is shared machine-wide — two sessions can't run different modes.
+    // Check conflicts and register atomically under SESSIONS_LOCK_DIR so
+    // parallel cold starts can't both slip through.
+    const claim = await claimSession(mode);
+    if (!claim.ok) {
+        echo(
+            chalk.red(
+                `Another running dev session on this machine is in "${claim.conflictMode}" mode, ` +
+                    `but this one requested "${mode}".\n` +
+                    'The proxy is shared machine-wide and can only run one mode at a time.\n' +
+                    `Stop the other session(s) first, or match their mode ` +
+                    `(${claim.conflictMode === 'sslip' ? 'pass --sslip' : 'drop --sslip'}).`,
+            ),
+        );
+        process.exit(1);
+    }
+    const { sessionFile } = claim;
+
+    const proxyInfo = await ensureProxy(mode, lanIp);
+    logProxyStatus(proxyInfo);
+    /** @type {import('./sessions.js').SessionState} */
+    const session = {
+        sessionFile,
+        hostnames: [],
+    };
+    await pruneDeadRoutes();
+
+    // Skip when any --name is given: likely docker sub-services, not Next.js —
+    // concurrent invocations from the same dir shouldn't race the lock file.
+    if (currentPkg && names.length === 0)
+        await killStaleNextDev(currentPkg.dir);
+
     // `--persist` keeps the route alive after commands that exit quickly by
     // design (e.g. `docker compose up -d`): on success, chain `exec sleep
     // infinity` so the wrapped process stays alive; a failing command still
     // fails immediately.
-    const keepAlive = persist
+    const command = persist
         ? [
               'sh',
               '-c',
@@ -184,40 +246,42 @@ async function main() {
           ]
         : rawArgs;
 
-    let command;
-    if (multi) {
-        // Several routes can't share one `portless run` (one PORT, one name),
-        // so run directly and register static aliases below.
-        command = keepAlive;
-    } else if (currentPkg || singleName) {
-        // Wrap in `portless run` inside a known package, or whenever `--name`
-        // supplies a stable route name explicitly (e.g. from the repo root).
-        command = [
-            'portless',
-            'run',
-            '--force',
-            '--name',
-            routeName,
-            ...keepAlive,
-        ];
-    } else {
-        command = rawArgs;
-    }
-
-    // Handlers go in *before* aliases are registered so a failure partway
+    // Handlers go in *before* routes are registered so a failure partway
     // through registration still cleans up what was already registered.
     const cleanup = installCleanup(session);
     if (multi) {
-        echo(chalk.blue('Registering routes:'));
-        await registerAliases(names, session.aliasNames);
+        const entries = await registerRoutes(
+            names,
+            mode,
+            lanIp,
+            session.hostnames,
+        );
+        for (const { name, hostname, port } of entries) {
+            const envKey = `${toEnvKey(name)}_PORT`;
+            process.env[envKey] = String(port);
+            logRoute(hostname, port, envKey, mode, lanIp);
+        }
+    } else if (currentPkg || singleName) {
+        const [{ hostname, port }] = await registerRoutes(
+            [routeName],
+            mode,
+            lanIp,
+            session.hostnames,
+        );
+        process.env.PORT = String(port);
+        process.env.HOST = '127.0.0.1';
+        logRoute(hostname, port, 'PORT', mode, lanIp);
     }
+
+    const persistNote = persist ? chalk.gray(' (persist)') : '';
+    echo(`${tag('run')}${chalk.gray(rawArgs.join(' '))}${persistNote}`);
 
     try {
         await $({ stdio: 'inherit' })`${command}`;
     } catch (p) {
         // Finish (or join) teardown before exiting. On Ctrl+C the child dies
         // while a signal handler may still be mid-cleanup; exiting here
-        // without waiting would cut it short and leak aliases.
+        // without waiting would cut it short and leak routes.
         await cleanup();
         if (p.signal) {
             process.kill(process.pid, p.signal);

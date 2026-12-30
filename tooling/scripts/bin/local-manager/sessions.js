@@ -1,129 +1,85 @@
-import os from 'node:os';
-
 import { fs, path } from 'zx';
 
-import { removeAliases, removeAliasesSync } from './aliases.js';
-import { PROXY_STATE_FILE, SOCAT_STATE_FILE } from './portless.js';
-import { run, runSync } from './utils.js';
-
-const SESSIONS_DIR = path.join(os.tmpdir(), 'portless-scripts-sessions');
+import { pruneDeadRoutes, removeRoutes, removeRoutesSync } from './routes.js';
+import {
+    ensureStateDir,
+    isAlivePid,
+    SESSIONS_DIR,
+    SESSIONS_LOCK_DIR,
+    withLock,
+} from './utils.js';
 
 /**
  * Everything one dev session must tear down on exit.
  * @typedef {object} SessionState
  * @property {string} sessionFile Registry file for this PID.
- * @property {string|null} nodeBin
- * @property {string|null} portlessCli
- * @property {number|null} socatPid
- * @property {string[]} aliasNames Static routes owned by this session.
- *   Mutated as aliases are registered, so cleanup always sees the live list.
+ * @property {string[]} hostnames Routes owned by this session.
+ *   Mutated as routes are registered, so cleanup always sees the live list.
  */
 
+const isAliveSession = (data) => Boolean(data && isAlivePid(data.pid));
+
 /**
- * Registers this process as an active dev session by writing a JSON file
- * keyed by its PID to a shared temp directory. Called once at startup.
- * @returns {Promise<string>} The path of the session file (used later for cleanup).
+ * Atomically checks for conflicting active sessions (different mode), prunes
+ * stale session files for dead PIDs, and registers this process's session file.
+ * Guarded by `SESSIONS_LOCK_DIR` so concurrent `local` and `sslip` cold starts
+ * cannot both pass the conflict check.
+ *
+ * @param {'sslip'|'local'} mode
+ * @returns {Promise<{ ok: true, sessionFile: string } | { ok: false, conflictMode: string }>}
  */
-export async function registerSession(mode) {
-    await fs.mkdirp(SESSIONS_DIR);
-    const file = path.join(SESSIONS_DIR, String(process.pid));
-    await fs
-        .writeJson(file, { pid: process.pid, mode, startedAt: Date.now() })
-        .catch(() => {});
-    return file;
+export async function claimSession(mode) {
+    await ensureStateDir();
+    await fs.mkdir(SESSIONS_DIR, { recursive: true, mode: 0o700 });
+    return withLock(SESSIONS_LOCK_DIR, async () => {
+        const files = await fs.readdir(SESSIONS_DIR).catch(() => []);
+        for (const f of files) {
+            if (f === String(process.pid)) continue;
+            const full = path.join(SESSIONS_DIR, f);
+            const data = await fs.readJson(full).catch(() => null);
+            if (!isAliveSession(data)) {
+                await fs.remove(full).catch(() => {});
+                continue;
+            }
+            if (data.mode !== mode) {
+                return { ok: false, conflictMode: data.mode };
+            }
+        }
+        const sessionFile = path.join(SESSIONS_DIR, String(process.pid));
+        await fs
+            .writeJson(sessionFile, {
+                pid: process.pid,
+                mode,
+                startedAt: Date.now(),
+            })
+            .catch(() => {});
+        return { ok: true, sessionFile };
+    });
 }
 
-// Uses /proc/<pid> existence as a lightweight alive check — no signals sent.
-const isAliveSession = (data) =>
-    Boolean(data && fs.existsSync(`/proc/${data.pid}`));
-
 /**
- * Returns session metadata for every concurrent dev session on this machine
- * that is not the current process. Prunes stale files for dead PIDs.
- */
-export async function otherActiveSessions() {
-    const files = await fs.readdir(SESSIONS_DIR).catch(() => []);
-    const active = [];
-    for (const f of files) {
-        if (f === String(process.pid)) continue;
-        const full = path.join(SESSIONS_DIR, f);
-        const data = await fs.readJson(full).catch(() => null);
-        if (isAliveSession(data)) active.push(data);
-        else await fs.remove(full).catch(() => {});
-    }
-    return active;
-}
-
-/**
- * Removes this session's aliases, prunes portless routes, removes this
- * session's registry file, and tears down the shared proxy/socat if no
- * other sessions remain.
+ * Removes this session's owned routes, prunes dead routes, and deletes this
+ * session's registry file. No sudo is needed — the proxy daemon exits on its
+ * own once no live session files remain.
  * @param {SessionState} state
  */
 export async function cleanupSession(state) {
-    const { sessionFile, nodeBin, portlessCli, socatPid, aliasNames } = state;
+    const { sessionFile, hostnames } = state;
 
-    // Per-session routes go first; they're ours regardless of who else is running.
-    await removeAliases(aliasNames);
-    await run`portless prune`;
+    await removeRoutes(hostnames);
+    await pruneDeadRoutes();
     await fs.remove(sessionFile).catch(() => {});
-
-    if ((await otherActiveSessions()).length === 0) {
-        // Tear down the shared portless proxy and socat bridge, then remove
-        // their state files.
-        if (portlessCli && nodeBin) {
-            await run`sudo -n ${nodeBin} ${portlessCli} proxy stop`;
-        }
-        if (socatPid) {
-            await run`sudo -n kill ${socatPid}`;
-            await fs.remove(SOCAT_STATE_FILE).catch(() => {});
-        }
-        await fs.remove(PROXY_STATE_FILE).catch(() => {});
-    }
 }
 
 /**
- * Sync twin of {@link cleanupSession}, for `process.on('exit')` handlers.
- * Sudo calls use `-n` so a missing password never hangs process exit.
+ * Sync twin of {@link cleanupSession}, for `process.once('exit')` handlers.
  * @param {SessionState} state
  */
 export function cleanupSessionSync(state) {
-    const { sessionFile, nodeBin, portlessCli, socatPid, aliasNames } = state;
+    const { sessionFile, hostnames } = state;
 
-    removeAliasesSync(aliasNames);
-    runSync`portless prune`;
+    removeRoutesSync(hostnames);
     try {
         fs.removeSync(sessionFile);
     } catch {}
-
-    let files;
-    try {
-        files = fs.readdirSync(SESSIONS_DIR);
-    } catch {
-        files = [];
-    }
-    const others = files
-        .filter((f) => f !== String(process.pid))
-        .map((f) => {
-            try {
-                return fs.readJsonSync(path.join(SESSIONS_DIR, f));
-            } catch {
-                return null;
-            }
-        })
-        .filter(isAliveSession);
-
-    if (others.length === 0) {
-        if (portlessCli && nodeBin)
-            runSync`sudo -n ${nodeBin} ${portlessCli} proxy stop`;
-        if (socatPid) {
-            runSync`sudo -n kill ${socatPid}`;
-            try {
-                fs.removeSync(SOCAT_STATE_FILE);
-            } catch {}
-        }
-        try {
-            fs.removeSync(PROXY_STATE_FILE);
-        } catch {}
-    }
 }
