@@ -63,6 +63,9 @@ function toHttpUrl(url: string): string {
     return parsed.href;
 }
 
+const getSecureAttr = () =>
+    window.location.protocol === 'https:' ? '; Secure' : '';
+
 /**
  * Marks this browser as having started a flow and returns the nonce. The
  * callback route 404s without the cookie and echoes the nonce in its message.
@@ -73,13 +76,12 @@ function startFlow(callbackPath: string): string {
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
         b.toString(16).padStart(2, '0'),
     ).join('');
-    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${OAUTH_STATE_TTL_SECONDS}; Path=${callbackPath}; SameSite=Lax${secure}`;
+    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=${nonce}; Max-Age=${OAUTH_STATE_TTL_SECONDS}; Path=${callbackPath}; SameSite=Lax${getSecureAttr()}`;
     return nonce;
 }
 
 const endFlow = (callbackPath: string) => {
-    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${callbackPath}`;
+    document.cookie = `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${callbackPath}; SameSite=Lax${getSecureAttr()}`;
 };
 
 /**

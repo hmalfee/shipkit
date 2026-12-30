@@ -65,8 +65,18 @@ const RESPONSE_HEADERS = {
 };
 
 // Expires the nonce cookie so the callback page works once per started flow.
-const createClearNonceCookie = (callbackPath: string) =>
-    `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${callbackPath}; SameSite=Lax`;
+const createClearNonceCookie = (
+    callbackPath: string,
+    url: URL,
+    request: Request,
+) => {
+    const isHttps =
+        url.protocol === 'https:' ||
+        request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ===
+            'https';
+    const secure = isHttps ? '; Secure' : '';
+    return `${OAUTH_POPUP_NONCE_COOKIE}=; Max-Age=0; Path=${callbackPath}; SameSite=Lax${secure}`;
+};
 
 /** The nonce set by `useOAuthPopup` when the flow started, if present and well-formed. */
 function readNonce(request: Request): string | undefined {
@@ -150,14 +160,14 @@ export function createOAuthPopupHandler({
 }: {
     callbackPath: string;
 }) {
-    const clearNonceCookie = createClearNonceCookie(callbackPath);
     return (request: Request): Response => {
         const nonce = readNonce(request);
         if (!nonce) return notFound();
+        const url = new URL(request.url);
         return render(
             nonce,
-            getPayload(new URL(request.url).searchParams),
-            clearNonceCookie,
+            getPayload(url.searchParams),
+            createClearNonceCookie(callbackPath, url, request),
         );
     };
 }
