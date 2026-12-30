@@ -51,6 +51,12 @@ function logProxyStatus(proxyInfo) {
         `${tag('proxy', actionColor)}${proxyInfo.action} :${proxyInfo.port}${transition} · ${modeDetail}${priv}`,
     );
     if (proxyInfo.action !== 'reused') {
+        const portSuffix = proxyInfo.port === 80 ? '' : `:${proxyInfo.port}`;
+        const uiUrls = [`http://localhost${portSuffix}`];
+        if (proxyInfo.mode === 'sslip') {
+            uiUrls.push(`http://${proxyInfo.tld}${portSuffix}`);
+        }
+        echo(`${tag('ui')}${chalk.gray(uiUrls.join(' · '))}`);
         echo(`${tag('logs')}${chalk.gray(proxyInfo.logFile)}`);
     }
     if (proxyInfo.mdns === 'missing-avahi') {

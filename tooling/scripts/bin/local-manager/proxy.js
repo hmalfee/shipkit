@@ -5,6 +5,11 @@ import net from 'node:net';
 import path from 'node:path';
 
 import {
+    isLoopbackAddress,
+    isStatusHost,
+    renderStatusHtml,
+} from './status-ui.js';
+import {
     EXIT_EACCES,
     EXIT_EADDRINUSE,
     fixOwnership,
@@ -123,13 +128,23 @@ async function connectLoopback(port) {
     }
 }
 
-function sendNotFound(res, hostname, routes) {
+function acceptsHtml(req) {
+    return (
+        req.method === 'GET' &&
+        /text\/html/i.test(String(req.headers.accept ?? ''))
+    );
+}
+
+function sendNotFound(res, hostname, routes, opts) {
     const list = [...routes.entries()]
         .map(([h, r]) => `  - http://${h} -> :${r.port}`)
         .join('\n');
+    const uiHost = opts.mode === 'sslip' ? opts.tld : 'localhost';
+    const uiUrl =
+        opts.port === 80 ? `http://${uiHost}` : `http://${uiHost}:${opts.port}`;
     const body = list
-        ? `No route registered for "${hostname}".\n\nActive routes:\n${list}\n`
-        : `No route registered for "${hostname}".\n\nNo active routes.\n`;
+        ? `No route registered for "${hostname}".\n\nActive routes:\n${list}\n\nStatus UI: ${uiUrl}\n`
+        : `No route registered for "${hostname}".\n\nNo active routes.\n\nStatus UI: ${uiUrl}\n`;
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     res.end(body);
 }
@@ -366,12 +381,94 @@ export async function runProxy(argv) {
     }
     mdns?.sync(new Set(routes.keys()));
 
+    /** @type {Set<import('node:http').ServerResponse>} */
+    const sseClients = new Set();
+    const buildStatusPayload = () => ({
+        proxy: {
+            port: opts.port,
+            mode: opts.mode,
+            tld: opts.tld,
+            lanIp: opts.lanIp,
+            mdns: mdnsStatus,
+        },
+        routes: [...routes.entries()]
+            .map(([hostname, entry]) => ({
+                hostname,
+                url: `http://${hostname}${opts.port === 80 ? '' : `:${opts.port}`}`,
+                port: entry.port,
+            }))
+            .sort((a, b) => a.hostname.localeCompare(b.hostname)),
+    });
+
+    const broadcastStatus = () => {
+        if (!sseClients.size) return;
+        const frame = `data: ${JSON.stringify(buildStatusPayload())}\n\n`;
+        for (const client of sseClients) {
+            if (client.destroyed || client.writableEnded) {
+                sseClients.delete(client);
+                continue;
+            }
+            try {
+                client.write(frame);
+            } catch {
+                sseClients.delete(client);
+            }
+        }
+    };
+
+    const serveStatusEndpoint = (res, reqPath, notFoundHost) => {
+        if (reqPath === '/__status') {
+            const body = JSON.stringify(buildStatusPayload());
+            res.writeHead(200, {
+                'content-type': 'application/json; charset=utf-8',
+                'cache-control': 'no-store',
+                'content-length': Buffer.byteLength(body),
+            });
+            res.end(body);
+            return true;
+        }
+        if (reqPath === '/__events') {
+            res.writeHead(200, {
+                'content-type': 'text/event-stream; charset=utf-8',
+                'cache-control': 'no-cache, no-transform',
+                connection: 'keep-alive',
+            });
+            res.flushHeaders?.();
+            sseClients.add(res);
+            res.write(`data: ${JSON.stringify(buildStatusPayload())}\n\n`);
+            const onClose = () => sseClients.delete(res);
+            res.on('close', onClose);
+            res.on('error', onClose);
+            return true;
+        }
+        if (reqPath === '/favicon.ico') {
+            res.writeHead(204);
+            res.end();
+            return true;
+        }
+        if (notFoundHost !== undefined) {
+            res.writeHead(404, {
+                'content-type': 'text/html; charset=utf-8',
+                'cache-control': 'no-store',
+            });
+            res.end(
+                renderStatusHtml({
+                    initialData: buildStatusPayload(),
+                    notFoundHost,
+                }),
+            );
+            return true;
+        }
+        return false;
+    };
+
     let reloadTimer = null;
     const reloadRoutes = () => {
         const next = readLiveRoutes(routesPath);
         for (const msg of formatRouteDiff(routes, next)) log('info', msg);
         routes = next;
         mdns?.sync(new Set(routes.keys()));
+        broadcastStatus();
     };
 
     const server = http.createServer(async (req, res) => {
@@ -399,13 +496,62 @@ export async function runProxy(argv) {
         }
 
         const hostname = normalizeHost(req.headers.host);
+        const reqPath = (req.url ?? '/').split('?')[0];
+        const isLoopbackUiHost = isStatusHost(hostname);
+        const isRootDomainUiHost =
+            (opts.mode === 'sslip' && hostname === opts.tld.toLowerCase()) ||
+            (opts.lanIp && hostname === opts.lanIp);
+        if (isLoopbackUiHost || isRootDomainUiHost) {
+            if (
+                isLoopbackUiHost &&
+                !isLoopbackAddress(req.socket?.remoteAddress)
+            ) {
+                res.writeHead(403, {
+                    'content-type': 'text/plain; charset=utf-8',
+                });
+                res.end('Status UI is only available from localhost.\n');
+                return;
+            }
+            if (req.method === 'GET' && reqPath === '/') {
+                res.writeHead(200, {
+                    'content-type': 'text/html; charset=utf-8',
+                    'cache-control': 'no-store',
+                });
+                res.end(
+                    renderStatusHtml({
+                        initialData: buildStatusPayload(),
+                    }),
+                );
+                return;
+            }
+            if (req.method === 'GET' && serveStatusEndpoint(res, reqPath)) {
+                return;
+            }
+            res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+            res.end('Not found.\n');
+            return;
+        }
+
         const route = routes.get(hostname);
         if (!route) {
+            if (
+                req.method === 'GET' &&
+                (reqPath === '/__status' ||
+                    reqPath === '/__events' ||
+                    reqPath === '/favicon.ico')
+            ) {
+                serveStatusEndpoint(res, reqPath);
+                return;
+            }
             log(
                 'warn',
                 `404 ${req.method} ${hostname || '<no-host>'}${req.url}`,
             );
-            sendNotFound(res, hostname, routes);
+            if (acceptsHtml(req)) {
+                serveStatusEndpoint(res, reqPath, hostname || '<no-host>');
+                return;
+            }
+            sendNotFound(res, hostname, routes, opts);
             return;
         }
 
@@ -605,6 +751,20 @@ export async function runProxy(argv) {
         log('warn', `fs.watch unavailable: ${err.message}`);
     }
 
+    // Keep open status UI streams refreshed if PIDs exit without removing files.
+    const statusHeartbeat = setInterval(() => {
+        if (!sseClients.size) return;
+        const next = readLiveRoutes(routesPath);
+        const diffs = formatRouteDiff(routes, next);
+        if (diffs.length) {
+            for (const msg of diffs) log('info', msg);
+            routes = next;
+            mdns?.sync(new Set(routes.keys()));
+            broadcastStatus();
+        }
+    }, 2000);
+    statusHeartbeat.unref?.();
+
     let shuttingDown = false;
     let idleTimer = null;
     const shutdown = (reason) => {
@@ -613,7 +773,10 @@ export async function runProxy(argv) {
         log('info', `shutting down (${reason})`);
         if (idleTimer) clearInterval(idleTimer);
         if (reloadTimer) clearTimeout(reloadTimer);
+        clearInterval(statusHeartbeat);
         watcher?.close();
+        for (const client of sseClients) client.end();
+        sseClients.clear();
         mdns?.stopAll();
         try {
             fs.unlinkSync(pidPath);
