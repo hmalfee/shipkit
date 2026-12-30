@@ -72,7 +72,7 @@ export async function cleanupSession(state) {
         // Tear down the shared portless proxy and socat bridge, then remove
         // their state files.
         if (portlessCli && nodeBin) {
-            await run`sudo ${nodeBin} ${portlessCli} proxy stop`;
+            await run`sudo -n ${nodeBin} ${portlessCli} proxy stop`;
         }
         if (socatPid) {
             await run`sudo -n kill ${socatPid}`;

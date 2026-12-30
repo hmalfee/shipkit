@@ -92,7 +92,7 @@ export async function ensureSocat(lanIp) {
         // this script) exits, as long as some other session still needs it.
         // The `.catch()` just stops it from logging an unhandled rejection
         // when nothrow's own error object eventually settles.
-        const proc = run`sudo socat TCP-LISTEN:80,bind=${lanIp},fork,reuseaddr TCP:127.0.0.1:80`;
+        const proc = run`sudo -n socat TCP-LISTEN:80,bind=${lanIp},fork,reuseaddr TCP:127.0.0.1:80`;
         proc.catch(() => {});
         await new Promise((r) => setTimeout(r, 300));
         socatPid = proc.child?.pid ?? null;
@@ -163,14 +163,14 @@ export async function ensureProxy(mode, lanIp) {
 
         if (!modeChanged) return; // someone already started it correctly
 
-        await run`sudo ${nodeBin} ${portlessCli} proxy stop`;
+        await run`sudo -n ${nodeBin} ${portlessCli} proxy stop`;
         await new Promise((r) => setTimeout(r, 500));
 
         const proxyArgs = proxyArgsFor(mode, lanIp);
         const maxAttempts = 3;
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
             const result =
-                await run`sudo ${nodeBin} ${portlessCli} ${proxyArgs}`;
+                await run`sudo -n ${nodeBin} ${portlessCli} ${proxyArgs}`;
             if (result.exitCode === 0) break;
 
             if (attempt === maxAttempts - 1) {
@@ -191,7 +191,7 @@ export async function ensureProxy(mode, lanIp) {
                 echo(chalk.red(result.stdout + result.stderr + tail));
                 process.exit(result.exitCode ?? 1);
             }
-            await run`sudo ${nodeBin} ${portlessCli} proxy stop`;
+            await run`sudo -n ${nodeBin} ${portlessCli} proxy stop`;
             await new Promise((r) => setTimeout(r, 500));
         }
 
