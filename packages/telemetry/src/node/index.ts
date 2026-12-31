@@ -1,7 +1,7 @@
 import type { LogRecordProcessor } from '@opentelemetry/sdk-logs';
 import type { TelemetryConfig } from './sdk';
 
-import { initLogger, shutdownLogger } from '../logger';
+import { initLogger, shutdownLogger } from '../logger/init';
 import { initializeSdk } from './sdk';
 
 interface InitTelemetryConfig extends Omit<TelemetryConfig, 'environment'> {

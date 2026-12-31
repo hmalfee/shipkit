@@ -13,7 +13,7 @@ import type {
 import type { BaseTelemetryConfig } from '../shared';
 
 import { createOtlpExporter, defaultExportErrorHandler } from '../exporter';
-import { initLogger } from '../logger';
+import { initLogger } from '../logger/init';
 import { buildOtelLogSink } from '../logger/otel-sink';
 import { DelegatingSpanProcessor } from '../processor-base';
 import {

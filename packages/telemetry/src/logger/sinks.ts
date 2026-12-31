@@ -130,18 +130,21 @@ function redactDefaultFields(sink: Sink): Sink {
     });
 }
 
+export function createConsoleSink(consoleRef?: Console): Sink {
+    const rawConsole = getConsoleSink({
+        ...(consoleRef ? { console: consoleRef } : {}),
+        formatter: consoleFormatter,
+    });
+    return redactDefaultFields(rawConsole);
+}
+
 export function buildSinksAndLoggers(
     environment: string,
     otelSinkFactory?: () => Sink,
     consoleRef?: Console,
 ): { sinks: Record<string, Sink>; loggers: LoggerConfig<string, string>[] } {
     const isProd = isProdEnv(environment);
-
-    const rawConsole = getConsoleSink({
-        ...(consoleRef ? { console: consoleRef } : {}),
-        formatter: consoleFormatter,
-    });
-    const consoleSink = redactDefaultFields(rawConsole);
+    const consoleSink = createConsoleSink(consoleRef);
 
     const sinks: Record<string, Sink> = {
         console: consoleSink,
