@@ -8,7 +8,7 @@
         "dev": "local-manager sh -c 'export NODE_ENV=development && tsx src/env.ts && tsx watch --import ./src/instrument.ts ./src/index.ts'",
         "preview": "local-manager sh -c 'pnpm build  && pnpm start'",
         "start": "NODE_ENV=production node --import ./dist/instrument.mjs --enable-source-maps dist/index.mjs",
-        "typecheck": "tsc -b"
+        "typecheck": "tsc"
     },
     "dependencies": {
         "@hono/node-server": "^1.14.4",
