@@ -11,13 +11,9 @@ import { z } from 'zod';
 
 import { normalizeEmail, sanitizeEmail } from '@shipkit/auth/email-validation';
 import { createEnv } from '@shipkit/env';
+import { logger } from '@shipkit/telemetry/logger';
 
 import * as schema from '../src/pg/schema';
-
-const YELLOW = '\x1b[33m';
-const GREEN = '\x1b[32m';
-const RED = '\x1b[31m';
-const RESET = '\x1b[0m';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -33,7 +29,7 @@ const env = createEnv({
 
 // Guard against accidentally wiping a production database.
 if (env.NODE_ENV === 'production') {
-    console.error(`${RED}✖ Refusing to seed a production database${RESET}`);
+    logger.local.error('Refusing to seed a production database');
     process.exit(1);
 }
 
@@ -170,26 +166,27 @@ async function seedDemoUser() {
 async function main() {
     faker.seed(42); // one seed for the whole run — deterministic across bulk + demo user
 
-    console.log(`${YELLOW}◷ Resetting database...${RESET}`);
+    logger.local.info('Resetting database...');
     await resetDatabase();
 
-    console.log(`${YELLOW}◷ Seeding database...${RESET}`);
+    logger.local.info('Seeding database...');
     await seedBulkData();
     await seedDemoUser();
 
-    console.log(`${YELLOW}◷ Flushing Redis cache...${RESET}`);
+    logger.local.info('Flushing Redis cache...');
     await redis.flushall();
 
-    console.log(`${GREEN}✔ Database seeded successfully${RESET}`);
-    console.log(`\n${YELLOW}Demo User:${RESET}`);
-    console.log(`Email: ${env.SEED_EMAIL ?? 'demo@example.com'}\n`);
+    logger.local.info('Database seeded successfully');
+    logger.local.info('Demo User email: {email}', {
+        email: env.SEED_EMAIL ?? 'demo@example.com',
+    });
 }
 
 async function run() {
     try {
         await main();
     } catch (err) {
-        console.error(`${RED}✖ Error seeding database${RESET}`, err);
+        logger.local.error('Error seeding database: {err}', { err });
         process.exitCode = 1;
     } finally {
         await pool.end();
