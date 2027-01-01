@@ -10,6 +10,8 @@
             "inputs": ["$TURBO_DEFAULT$"],
             "outputs": [
                 "dist/**",
+                "build/**",
+                "out/**",
                 ".next/**",
                 "!.next/cache/**",
                 "next-env.d.ts"
@@ -17,7 +19,11 @@
         },
         "typecheck": {
             "dependsOn": ["^typecheck"],
-            "outputs": [".cache/tsbuildinfo.json"]
+            "outputs": [
+                ".cache/tsbuildinfo.json",
+                ".next/types/**",
+                "next-env.d.ts"
+            ]
         },
         "//#knip": {
             "outputs": []
