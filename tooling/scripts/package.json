@@ -3,17 +3,17 @@
     "private": true,
     "type": "module",
     "bin": {
-        "check-catalog-deps": "./bin/check-catalog-deps.js",
-        "docker-build": "./bin/docker-build/index.js",
-        "dokploy": "./bin/dokploy/index.js",
-        "local-manager": "./bin/local-manager/index.js",
-        "next-standalone-postbuild": "./bin/next-standalone-postbuild.js",
-        "run-on-staged": "./bin/run-on-staged/index.js",
-        "sandbox": "./bin/sandbox/index.js"
+        "check-catalog-deps": "./bin/check-catalog-deps.ts",
+        "docker-build": "./bin/docker-build/index.ts",
+        "dokploy": "./bin/dokploy/index.ts",
+        "local-manager": "./bin/local-manager/index.ts",
+        "next-standalone-postbuild": "./bin/next-standalone-postbuild.ts",
+        "run-on-staged": "./bin/run-on-staged/index.ts",
+        "sandbox": "./bin/sandbox/index.ts"
     },
     "scripts": {
         "generate:dokploy": "openapi-typescript https://raw.githubusercontent.com/Dokploy/sdk/main/openapi.json -o ./lib/dokploy/schema.d.ts",
-        "postinstall": "chmod +x ./bin/*.js ./bin/*/index.js",
+        "postinstall": "chmod +x ./bin/*.ts ./bin/*/index.ts",
         "pretypecheck": "pnpm generate:dokploy",
         "typecheck": "tsc"
     },
@@ -25,6 +25,8 @@
         "zx": "^8.8.5"
     },
     "devDependencies": {
+        "@types/fs-extra": "^11.0.4",
+        "@types/micromatch": "^4.0.10",
         "openapi-typescript": "^7.13.0",
         "openapi-typescript-helpers": "^0.1.0"
     }

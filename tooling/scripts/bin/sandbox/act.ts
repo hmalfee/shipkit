@@ -15,7 +15,7 @@ import {
     RUNNER_IMAGE,
     RUNNER_TOOL_CACHE_VOLUME,
     SANDBOX_NETWORK,
-} from './sandbox.js';
+} from './sandbox.ts';
 
 const WORKFLOWS_DIR = '.github/workflows';
 // Where the runner keeps actions/cache artifacts (backed by RUNNER_ACTION_CACHE_VOLUME).
@@ -27,7 +27,7 @@ const CACHE_DIR = '/act-cache';
  * ` #` comments). Multi-line values and values containing `'` fall back to
  * double-quoted JSON (raw PEM keys).
  */
-function formatEnv(obj) {
+function formatEnv(obj: Record<string, unknown>) {
     return (
         Object.entries(obj)
             .map(([k, v]) => {
@@ -43,7 +43,7 @@ function formatEnv(obj) {
 }
 
 /** `KEY=VALUE`, or bare `KEY` (taken from this process's environment). */
-function parseAssignment(flag, raw) {
+function parseAssignment(flag: string, raw: string): [string, string] {
     const eq = raw.indexOf('=');
     const key = eq === -1 ? raw : raw.slice(0, eq);
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
@@ -55,10 +55,13 @@ function parseAssignment(flag, raw) {
         echo(chalk.red(`--${flag} ${key}: not set in your environment`));
         process.exit(1);
     }
-    return [key, process.env[key]];
+    return [key, process.env[key] ?? ''];
 }
 
-async function readEnvFile(file, { required = false } = {}) {
+async function readEnvFile(
+    file: string,
+    { required = false } = {},
+): Promise<Record<string, string>> {
     if (!fs.existsSync(file)) {
         if (required) {
             echo(chalk.red(`File not found: ${file}`));
@@ -67,12 +70,21 @@ async function readEnvFile(file, { required = false } = {}) {
         return {};
     }
     echo(chalk.gray(`  · loaded ${file}`));
-    return parseEnv(await fs.readFile(file, 'utf8'));
+    const parsed = parseEnv(await fs.readFile(file, 'utf8'));
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+        if (v !== undefined) out[k] = v;
+    }
+    return out;
 }
 
 /** `--*-from` files (must exist; relative to cwd), then inline `KEY=VALUE`s on top. */
-async function loadLayer(flag, files, inline) {
-    const layer = {};
+async function loadLayer(
+    flag: string,
+    files: string[],
+    inline: string[],
+): Promise<Record<string, string>> {
+    const layer: Record<string, string> = {};
     for (const file of files) {
         Object.assign(
             layer,
@@ -86,21 +98,8 @@ async function loadLayer(flag, files, inline) {
     return layer;
 }
 
-/**
- * @param {string} [requestedName]  workflow file name without extension
- * @param {{
- *   ref?: string,                  // pretend to run on this branch (e.g. 'staging')
- *   event?: string,                // GitHub event to trigger
- *   disableActionsCache?: boolean, // don't start the cache server
- *   envFiles?: string[],           // --env-from (repeatable)
- *   secretsFiles?: string[],       // --secrets-from (repeatable)
- *   appsEnv?: boolean,             // merge every apps/<dir>/.env into secrets
- *   env?: string[],                // --env KEY=VALUE, or bare KEY (repeatable)
- *   secrets?: string[],            // --secret KEY=VALUE, or bare KEY (repeatable)
- * }} [opts]
- */
 export async function runAct(
-    requestedName,
+    requestedName?: string,
     {
         ref,
         event = 'workflow_dispatch',
@@ -110,6 +109,23 @@ export async function runAct(
         appsEnv,
         env: inlineEnv = [],
         secrets: inlineSecrets = [],
+    }: {
+        /** pretend to run on this branch (e.g. 'staging') */
+        ref?: string;
+        /** GitHub event to trigger */
+        event?: string;
+        /** don't start the cache server */
+        disableActionsCache?: boolean;
+        /** --env-from (repeatable) */
+        envFiles?: string[];
+        /** --secrets-from (repeatable) */
+        secretsFiles?: string[];
+        /** merge every apps/<dir>/.env into secrets */
+        appsEnv?: boolean;
+        /** --env KEY=VALUE, or bare KEY (repeatable) */
+        env?: string[];
+        /** --secret KEY=VALUE, or bare KEY (repeatable) */
+        secrets?: string[];
     } = {},
 ) {
     const root = (
@@ -132,27 +148,27 @@ export async function runAct(
     const files = fs.existsSync(workflowsDir)
         ? fs
               .readdirSync(workflowsDir)
-              .filter((f) => /\.ya?ml$/.test(f))
+              .filter((f: string) => /\.ya?ml$/.test(f))
               .sort()
         : [];
     if (!files.length) {
         echo(chalk.red(`No workflows found in ${WORKFLOWS_DIR}/`));
         process.exit(1);
     }
-    const names = files.map((f) => f.replace(/\.ya?ml$/, ''));
+    const names = files.map((f: string) => f.replace(/\.ya?ml$/, ''));
 
     let name = requestedName;
     if (!name && names.length === 1) name = names[0];
     if (!name) {
         const selected = await select({
             message: 'Select a workflow',
-            options: names.map((n) => ({ value: n, label: n })),
+            options: names.map((n: string) => ({ value: n, label: n })),
         });
         if (isCancel(selected)) {
             cancel('Operation cancelled.');
             process.exit(0);
         }
-        name = selected;
+        name = String(selected);
     }
     const workflowFile = files[names.indexOf(name)];
     if (!workflowFile) {
@@ -304,7 +320,7 @@ exec act "$@"
                 `${name} failed (act exited with code ${result.exitCode})`,
             ),
         );
-        process.exit(result.exitCode || 1);
+        process.exit(result.exitCode ?? 1);
     }
     echo(chalk.green(`✓ ${name} finished`));
 }

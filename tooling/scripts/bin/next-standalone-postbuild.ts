@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { $, chalk, echo, fs, path, spinner } from 'zx';
 
-import { getWorkspaceRoot } from '../lib/workspace.js';
+import { getWorkspaceRoot } from '../lib/workspace.ts';
 
 $.verbose = false;
 

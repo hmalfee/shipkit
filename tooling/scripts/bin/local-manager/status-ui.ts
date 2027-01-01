@@ -1,12 +1,12 @@
 const STATUS_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /** Returns true for reserved loopback hostnames that serve the status UI. */
-export function isStatusHost(hostname) {
+export function isStatusHost(hostname: string): boolean {
     return STATUS_HOSTS.has(hostname);
 }
 
 /** Returns true when a socket remote address originates from loopback. */
-export function isLoopbackAddress(remoteAddress) {
+export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
     if (!remoteAddress) return false;
     return (
         remoteAddress === '127.0.0.1' ||
@@ -16,7 +16,7 @@ export function isLoopbackAddress(remoteAddress) {
 }
 
 /** Serializes JSON safely for embedding inside an inline `<script>` tag. */
-function safeInlineJson(value) {
+function safeInlineJson(value: unknown): string {
     return JSON.stringify(value)
         .replace(/</g, '\\u003c')
         .replace(/>/g, '\\u003e')
@@ -25,12 +25,11 @@ function safeInlineJson(value) {
         .replace(/\u2029/g, '\\u2029');
 }
 
-/**
- * Returns a minimal, zero-dependency live HTML list of running routes.
- *
- * @param {{ initialData?: object, notFoundHost?: string }} [options]
- */
-export function renderStatusHtml({ initialData, notFoundHost } = {}) {
+/** Returns a minimal, zero-dependency live HTML list of running routes. */
+export function renderStatusHtml({
+    initialData,
+    notFoundHost,
+}: { initialData?: object; notFoundHost?: string } = {}) {
     const bootData = safeInlineJson(initialData ?? null);
     const bootHost = safeInlineJson(notFoundHost ?? null);
     return `<!doctype html>

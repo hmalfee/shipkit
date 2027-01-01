@@ -5,9 +5,24 @@ import { $, chalk, echo, fs, path } from 'zx';
 const STASH_MSG = 'run-on-staged automatic backup';
 const GIT = 'git -c submodule.recurse=false';
 
-function git(repoRoot) {
-    return (pieces, ...values) => {
-        const prefixed = [`${GIT} ${pieces[0]}`, ...pieces.slice(1)];
+export interface GitState {
+    hadChanges: boolean;
+    restored: boolean;
+    repoRoot?: string;
+    hiddenIgnoreFiles?: string[];
+}
+
+function git(repoRoot: string) {
+    return (pieces: TemplateStringsArray, ...values: unknown[]) => {
+        const prefixed = Object.assign(
+            [`${GIT} ${pieces[0]}`, ...pieces.slice(1)],
+            {
+                raw: [
+                    `${GIT} ${pieces.raw?.[0] ?? pieces[0]}`,
+                    ...(pieces.raw?.slice(1) ?? pieces.slice(1)),
+                ],
+            },
+        );
         return $({ cwd: repoRoot })(prefixed, ...values);
     };
 }
@@ -22,7 +37,7 @@ export function findRepoRoot() {
     }
 }
 
-export async function verifyGitState(repoRoot) {
+export async function verifyGitState(repoRoot: string): Promise<string[]> {
     if (!fs.existsSync(path.join(repoRoot, '.git'))) {
         echo(chalk.red('Not a git repository.'));
         process.exit(1);
@@ -50,7 +65,7 @@ export async function verifyGitState(repoRoot) {
     return staged.split('\n').filter(Boolean);
 }
 
-export async function hideUnstagedChanges(repoRoot) {
+export async function hideUnstagedChanges(repoRoot: string): Promise<GitState> {
     const hasDiff =
         (await git(repoRoot)`diff --quiet`.nothrow().quiet()).exitCode !== 0;
 
@@ -91,8 +106,8 @@ export async function hideUnstagedChanges(repoRoot) {
     return { hadChanges: true, restored: false, repoRoot, hiddenIgnoreFiles };
 }
 
-export async function restoreUnstagedChanges(state) {
-    if (!state.hadChanges || state.restored) return;
+export async function restoreUnstagedChanges(state: GitState) {
+    if (!state.hadChanges || state.restored || !state.repoRoot) return;
     state.restored = true;
 
     const stashRef = await findStashRef(state.repoRoot);
@@ -128,19 +143,19 @@ export async function restoreUnstagedChanges(state) {
     }
 }
 
-async function findStashRef(repoRoot) {
+async function findStashRef(repoRoot: string): Promise<string | null> {
     const list = (await git(repoRoot)`stash list --format=${'%gd %gs'}`.quiet())
         .stdout;
     for (const line of list.split('\n')) {
         if (line.includes(STASH_MSG)) {
-            return line.split(' ')[0];
+            return line.split(' ')[0] ?? null;
         }
     }
     return null;
 }
 
-function restoreSync(state) {
-    if (!state.hadChanges || state.restored) return;
+function restoreSync(state: GitState) {
+    if (!state.hadChanges || state.restored || !state.repoRoot) return;
     state.restored = true;
 
     try {
@@ -158,6 +173,7 @@ function restoreSync(state) {
         for (const line of list.split('\n')) {
             if (line.includes(STASH_MSG)) {
                 const ref = line.split(' ')[0];
+                if (!ref) continue;
                 execFileSync(
                     'git',
                     [
@@ -196,9 +212,9 @@ function restoreSync(state) {
     }
 }
 
-export function registerRestoreOnExit(stateRef) {
+export function registerRestoreOnExit(stateRef: GitState) {
     const onExit = () => restoreSync(stateRef);
-    const onSignal = (code) => () => {
+    const onSignal = (code: number) => () => {
         restoreSync(stateRef);
         process.exit(128 + code);
     };

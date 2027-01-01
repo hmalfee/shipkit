@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import { defineCommand, runMain } from 'citty';
 
-import { deploy } from './deploy.js';
-import { ensureApps } from './ensure-apps.js';
-import { ensureDb } from './ensure-db.js';
-import { ensureProject } from './ensure-project.js';
-import { stopProject } from './stop-project.js';
+import { deploy } from './deploy.ts';
+import { ensureApps } from './ensure-apps.ts';
+import { ensureDb } from './ensure-db.ts';
+import { ensureProject } from './ensure-project.ts';
+import { stopProject } from './stop-project.ts';
 
-function isStaging(stagingFlag) {
-    return Boolean(stagingFlag || process.env.GITHUB_REF_NAME === 'staging');
+function isStaging(stagingFlag: boolean | undefined): boolean {
+    return Boolean(stagingFlag ?? process.env.GITHUB_REF_NAME === 'staging');
 }
 
 const ensureProjectCmd = defineCommand({
@@ -66,9 +66,11 @@ const ensureDbCmd = defineCommand({
     async run({ args }) {
         await ensureDb({
             projectId: args.project,
-            postgres: args.postgres,
-            redis: args.redis,
-            mongodb: args.mongodb,
+            dbs: {
+                postgres: args.postgres,
+                redis: args.redis,
+                mongodb: args.mongodb,
+            },
             staging: isStaging(args.staging),
         });
     },
@@ -182,4 +184,4 @@ const main = defineCommand({
     },
 });
 
-runMain(main);
+void runMain(main);

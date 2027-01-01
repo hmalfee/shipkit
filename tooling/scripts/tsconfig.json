@@ -1,4 +1,10 @@
 {
     "extends": "@shipkit/ts-config/base",
-    "include": ["lib", "oxlint.config.ts"]
+    "compilerOptions": {
+        "module": "nodenext",
+        "moduleResolution": "nodenext",
+        "allowImportingTsExtensions": true,
+        "erasableSyntaxOnly": true
+    },
+    "include": ["lib", "bin"]
 }

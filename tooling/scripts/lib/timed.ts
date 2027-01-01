@@ -1,13 +1,10 @@
 import { chalk, echo } from 'zx';
 
-/**
- * Runs fn and prints how long it took.
- * @template T
- * @param {string} label
- * @param {() => Promise<T> | T} fn
- * @returns {Promise<T>}
- */
-export async function timed(label, fn) {
+/** Runs fn and prints how long it took. */
+export async function timed<T>(
+    label: string,
+    fn: () => Promise<T> | T,
+): Promise<T> {
     const t0 = Date.now();
     try {
         return await fn();

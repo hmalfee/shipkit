@@ -2,15 +2,19 @@
 import { defineCommand, runMain } from 'citty';
 import { chalk, echo } from 'zx';
 
-import { runAct } from './act.js';
+import { runAct } from './act.ts';
 import {
     DEFAULT_DOKPLOY_PORT,
     DEFAULT_REGISTRY_UI_PORT,
     startSandbox,
     stopSandbox,
-} from './sandbox.js';
+} from './sandbox.ts';
 
-function parsePort(value, fallback, label) {
+function parsePort(
+    value: string | undefined,
+    fallback: number,
+    label: string,
+): number {
     if (!value) return fallback;
     const port = Number(value);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -18,6 +22,17 @@ function parsePort(value, fallback, label) {
         process.exit(1);
     }
     return port;
+}
+
+/**
+ * citty types `multiple: true` args as `string | undefined`, and at runtime
+ * yields a single string when passed once or an array when repeated.
+ */
+function toStringArray(
+    value: string | string[] | undefined,
+): string[] | undefined {
+    if (value === undefined) return undefined;
+    return Array.isArray(value) ? value : [value];
 }
 
 const startCmd = defineCommand({
@@ -64,7 +79,7 @@ const startCmd = defineCommand({
         await startSandbox({
             port: dokployPort,
             registryUiPort,
-            clean: args.clean,
+            clean: Boolean(args.clean),
         });
     },
 });
@@ -81,7 +96,7 @@ const stopCmd = defineCommand({
         },
     },
     async run({ args }) {
-        await stopSandbox({ rm: args.rm });
+        await stopSandbox({ rm: Boolean(args.rm) });
     },
 });
 
@@ -142,11 +157,11 @@ const runActCmd = defineCommand({
             ref: args.ref,
             event: args.event,
             disableActionsCache: args['disable-actions-cache'],
-            envFiles: args['env-from'],
-            secretsFiles: args['secrets-from'],
+            envFiles: toStringArray(args['env-from']),
+            secretsFiles: toStringArray(args['secrets-from']),
             appsEnv: args['secrets-from-apps-env'],
-            env: args.env,
-            secrets: args.secret,
+            env: toStringArray(args.env),
+            secrets: toStringArray(args.secret),
         });
     },
 });
@@ -163,4 +178,4 @@ const main = defineCommand({
     },
 });
 
-runMain(main);
+void runMain(main);

@@ -2,15 +2,27 @@ import path from 'node:path';
 
 import { chalk, echo, fs } from 'zx';
 
-import { dokploy as dp } from '../../lib/dokploy/index.js';
-import { appendGeneratedVars } from './utils.js';
+import type {
+    DokployEnvironment,
+    DokployProject,
+} from '../../lib/dokploy/responses.ts';
+
+import { dokploy as dp } from '../../lib/dokploy/index.ts';
+import { formatError } from '../../lib/errors.ts';
+import { appendGeneratedVars } from './utils.ts';
 
 export async function ensureProject({ projectDir = '.', staging = false }) {
-    let name;
+    let name: string;
     try {
         const pkgPath = path.resolve(projectDir, 'package.json');
-        const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8'));
-        if (!pkg.name) {
+        const pkg: unknown = JSON.parse(await fs.readFile(pkgPath, 'utf8'));
+        if (
+            !pkg ||
+            typeof pkg !== 'object' ||
+            !('name' in pkg) ||
+            typeof pkg.name !== 'string' ||
+            !pkg.name
+        ) {
             echo(
                 chalk.red(
                     `package.json in ${projectDir} is missing "name" property.`,
@@ -22,13 +34,13 @@ export async function ensureProject({ projectDir = '.', staging = false }) {
     } catch (err) {
         echo(
             chalk.red(
-                `Could not determine project name from ${projectDir}: ${err.message}`,
+                `Could not determine project name from ${projectDir}: ${formatError(err)}`,
             ),
         );
         process.exit(1);
     }
 
-    const projects = await dp.project.All();
+    const projects = (await dp.project.All()) as DokployProject[];
     let project = projects.find((p) => p.name === name);
 
     if (project) {
@@ -40,7 +52,7 @@ export async function ensureProject({ projectDir = '.', staging = false }) {
     } else {
         await dp.project.Create({ body: { name, description: '' } });
 
-        const updatedProjects = await dp.project.All();
+        const updatedProjects = (await dp.project.All()) as DokployProject[];
         project = updatedProjects.find((p) => p.name === name);
 
         if (!project) {
@@ -62,14 +74,14 @@ export async function ensureProject({ projectDir = '.', staging = false }) {
     return { projectId: project.projectId };
 }
 
-async function ensureEnvironment(projectId, staging) {
+async function ensureEnvironment(projectId: string, staging: boolean) {
     if (!staging) {
         return;
     }
 
-    const environments = await dp.environment.ByProjectId({
+    const environments = (await dp.environment.ByProjectId({
         query: { projectId },
-    });
+    })) as DokployEnvironment[];
 
     let env = environments.find((e) => e.name === 'staging');
     if (env?.environmentId) {
@@ -83,9 +95,9 @@ async function ensureEnvironment(projectId, staging) {
             body: { name: 'staging', projectId },
         });
 
-        const updated = await dp.environment.ByProjectId({
+        const updated = (await dp.environment.ByProjectId({
             query: { projectId },
-        });
+        })) as DokployEnvironment[];
         env = updated.find((e) => e.name === 'staging');
         if (!env?.environmentId) {
             echo(chalk.red('Failed to find newly created staging environment'));

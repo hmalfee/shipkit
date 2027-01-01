@@ -1,34 +1,50 @@
 import { fs, path } from 'zx';
 
-import { pruneDeadRoutes, removeRoutes, removeRoutesSync } from './routes.js';
+import { pruneDeadRoutes, removeRoutes, removeRoutesSync } from './routes.ts';
 import {
     ensureStateDir,
     isAlivePid,
     SESSIONS_DIR,
     SESSIONS_LOCK_DIR,
     withLock,
-} from './utils.js';
+} from './utils.ts';
 
-/**
- * Everything one dev session must tear down on exit.
- * @typedef {object} SessionState
- * @property {string} sessionFile Registry file for this PID.
- * @property {string[]} hostnames Routes owned by this session.
- *   Mutated as routes are registered, so cleanup always sees the live list.
- */
+export type ProxyMode = 'sslip' | 'local';
 
-const isAliveSession = (data) => Boolean(data && isAlivePid(data.pid));
+/** Everything one dev session must tear down on exit. */
+export interface SessionState {
+    /** Registry file for this PID. */
+    sessionFile: string;
+    /**
+     * Routes owned by this session.
+     * Mutated as routes are registered, so cleanup always sees the live list.
+     */
+    hostnames: string[];
+}
+
+const isAliveSession = (
+    data: unknown,
+): data is { pid: number; mode: ProxyMode } =>
+    Boolean(
+        data &&
+        typeof data === 'object' &&
+        'pid' in data &&
+        isAlivePid(data.pid) &&
+        'mode' in data &&
+        (data.mode === 'sslip' || data.mode === 'local'),
+    );
 
 /**
  * Atomically checks for conflicting active sessions (different mode), prunes
  * stale session files for dead PIDs, and registers this process's session file.
  * Guarded by `SESSIONS_LOCK_DIR` so concurrent `local` and `sslip` cold starts
  * cannot both pass the conflict check.
- *
- * @param {'sslip'|'local'} mode
- * @returns {Promise<{ ok: true, sessionFile: string } | { ok: false, conflictMode: string }>}
  */
-export async function claimSession(mode) {
+export async function claimSession(
+    mode: ProxyMode,
+): Promise<
+    { ok: true; sessionFile: string } | { ok: false; conflictMode: string }
+> {
     await ensureStateDir();
     await fs.mkdir(SESSIONS_DIR, { recursive: true, mode: 0o700 });
     return withLock(SESSIONS_LOCK_DIR, async () => {
@@ -36,9 +52,9 @@ export async function claimSession(mode) {
         for (const f of files) {
             if (f === String(process.pid)) continue;
             const full = path.join(SESSIONS_DIR, f);
-            const data = await fs.readJson(full).catch(() => null);
+            const data: unknown = await fs.readJson(full).catch(() => null);
             if (!isAliveSession(data)) {
-                await fs.remove(full).catch(() => {});
+                await fs.remove(full).catch(() => undefined);
                 continue;
             }
             if (data.mode !== mode) {
@@ -52,7 +68,7 @@ export async function claimSession(mode) {
                 mode,
                 startedAt: Date.now(),
             })
-            .catch(() => {});
+            .catch(() => undefined);
         return { ok: true, sessionFile };
     });
 }
@@ -61,21 +77,17 @@ export async function claimSession(mode) {
  * Removes this session's owned routes, prunes dead routes, and deletes this
  * session's registry file. No sudo is needed — the proxy daemon exits on its
  * own once no live session files remain.
- * @param {SessionState} state
  */
-export async function cleanupSession(state) {
+export async function cleanupSession(state: SessionState) {
     const { sessionFile, hostnames } = state;
 
     await removeRoutes(hostnames);
     await pruneDeadRoutes();
-    await fs.remove(sessionFile).catch(() => {});
+    await fs.remove(sessionFile).catch(() => undefined);
 }
 
-/**
- * Sync twin of {@link cleanupSession}, for `process.once('exit')` handlers.
- * @param {SessionState} state
- */
-export function cleanupSessionSync(state) {
+/** Sync twin of {@link cleanupSession}, for `process.once('exit')` handlers. */
+export function cleanupSessionSync(state: SessionState) {
     const { sessionFile, hostnames } = state;
 
     removeRoutesSync(hostnames);

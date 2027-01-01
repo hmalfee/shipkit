@@ -4,7 +4,7 @@ import { chalk, echo, fs, path, YAML } from 'zx';
 import {
     getWorkspaceRoot,
     resolveWorkspacePackages,
-} from '../lib/workspace.js';
+} from '../lib/workspace.ts';
 
 const DEP_FIELDS = [
     'dependencies',
@@ -25,20 +25,25 @@ try {
     process.exit(1);
 }
 
-const workspaceYamlPath = path.join(workspaceRoot, 'pnpm-workspace.yaml');
-const workspaceConfig = YAML.parse(
-    await fs.readFile(workspaceYamlPath, 'utf8'),
-);
-const catalog =
-    workspaceConfig?.catalog && typeof workspaceConfig.catalog === 'object'
-        ? workspaceConfig.catalog
-        : {};
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+    value && typeof value === 'object'
+        ? (value as Record<string, unknown>)
+        : null;
 
-const rootPkg = await fs.readJson(path.join(workspaceRoot, 'package.json'));
-const rootDeps = new Set();
+const workspaceYamlPath = path.join(workspaceRoot, 'pnpm-workspace.yaml');
+const workspaceConfig = asRecord(
+    YAML.parse(await fs.readFile(workspaceYamlPath, 'utf8')),
+);
+const catalog = asRecord(workspaceConfig?.catalog) ?? {};
+
+const rootPkg: unknown = await fs.readJson(
+    path.join(workspaceRoot, 'package.json'),
+);
+const rootPkgRecord = asRecord(rootPkg);
+const rootDeps = new Set<string>();
 for (const field of DEP_FIELDS) {
-    const deps = rootPkg[field];
-    if (!deps || typeof deps !== 'object') continue;
+    const deps = asRecord(rootPkgRecord?.[field]);
+    if (!deps) continue;
     for (const name of Object.keys(deps)) {
         rootDeps.add(name);
     }
@@ -46,20 +51,35 @@ for (const field of DEP_FIELDS) {
 
 const catalogDeps = new Set(Object.keys(catalog));
 const packages = await resolveWorkspacePackages(workspaceRoot);
-const rootDepViolations = [];
-const catalogViolations = [];
-const catalogUsage = new Map([...catalogDeps].map((name) => [name, new Set()]));
-const nonCatalogUsage = new Map();
+const rootDepViolations: Array<{
+    displayPath: string;
+    field: string;
+    name: string;
+    spec: unknown;
+}> = [];
+const catalogViolations: Array<{
+    displayPath: string;
+    field: string;
+    name: string;
+    spec: unknown;
+}> = [];
+const catalogUsage = new Map<string, Set<string>>(
+    [...catalogDeps].map((name) => [name, new Set()]),
+);
+const nonCatalogUsage = new Map<
+    string,
+    Array<{ displayPath: string; field: string; spec: unknown }>
+>();
 
 for (const relDir of packages.values()) {
     const pkgPath = path.join(workspaceRoot, relDir, 'package.json');
-    const pkg = await fs.readJson(pkgPath);
+    const pkg = asRecord(await fs.readJson(pkgPath));
     const displayPath =
         relDir === '.' ? 'package.json' : `${relDir}/package.json`;
 
     for (const field of DEP_FIELDS) {
-        const deps = pkg[field];
-        if (!deps || typeof deps !== 'object') continue;
+        const deps = asRecord(pkg?.[field]);
+        if (!deps) continue;
 
         for (const [name, spec] of Object.entries(deps)) {
             if (relDir !== '.' && rootDeps.has(name)) {
@@ -68,7 +88,7 @@ for (const relDir of packages.values()) {
             }
 
             if (catalogDeps.has(name)) {
-                catalogUsage.get(name).add(displayPath);
+                catalogUsage.get(name)?.add(displayPath);
                 if (spec !== 'catalog:') {
                     catalogViolations.push({
                         displayPath,
@@ -91,7 +111,10 @@ for (const relDir of packages.values()) {
     }
 }
 
-const duplicateDeps = [];
+const duplicateDeps: Array<{
+    name: string;
+    usages: Array<{ displayPath: string; field: string; spec: unknown }>;
+}> = [];
 for (const [name, usages] of nonCatalogUsage) {
     const distinctPackages = new Set(usages.map((u) => u.displayPath));
     if (distinctPackages.size > 1) {
@@ -99,7 +122,7 @@ for (const [name, usages] of nonCatalogUsage) {
     }
 }
 
-const underusedCatalogDeps = [];
+const underusedCatalogDeps: Array<{ name: string; usedBy: string[] }> = [];
 for (const [name, usedBy] of catalogUsage) {
     if (usedBy.size < 2) {
         underusedCatalogDeps.push({ name, usedBy: [...usedBy] });

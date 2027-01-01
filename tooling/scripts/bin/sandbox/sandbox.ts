@@ -5,15 +5,30 @@ import path from 'node:path';
 
 import { $, chalk, echo, fs, sleep, spinner } from 'zx';
 
-import { dokploy as dp } from '../../lib/dokploy/index.js';
-import { timed } from '../../lib/timed.js';
+import type {
+    DokployApiKey,
+    DokployCompose,
+    DokployProject,
+    DokploySchedule,
+} from '../../lib/dokploy/responses.ts';
+
+import { dokploy as dp } from '../../lib/dokploy/index.ts';
+import { formatError } from '../../lib/errors.ts';
+import { timed } from '../../lib/timed.ts';
 
 const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
     encoding: 'utf8',
 }).trim();
-const { packageManager = '' } = JSON.parse(
+const rootPkg: unknown = JSON.parse(
     readFileSync(path.join(repoRoot, 'package.json'), 'utf8'),
 );
+const packageManager =
+    rootPkg &&
+    typeof rootPkg === 'object' &&
+    'packageManager' in rootPkg &&
+    typeof rootPkg.packageManager === 'string'
+        ? rootPkg.packageManager
+        : '';
 const PNPM_VERSION = packageManager.replace(/^pnpm@/, '') || 'latest';
 
 // Ports
@@ -217,7 +232,7 @@ docker service update --detach --force dokploy
 // ---------------------------------------------------------------------------
 
 /** `docker compose` for the sandbox project; YAML comes in on stdin, env fills its variables. */
-const compose = (env, ...args) =>
+const compose = (env: Record<string, string | undefined>, ...args: string[]) =>
     $({
         input: COMPOSE_YAML,
         stdio: ['pipe', 'inherit', 'inherit'],
@@ -250,7 +265,7 @@ export async function loadSshKey() {
     return key;
 }
 
-async function containerRunning(name) {
+async function containerRunning(name: string): Promise<boolean> {
     const res = await $`docker inspect -f ${'{{.State.Running}}'} ${name}`
         .nothrow()
         .quiet();
@@ -274,11 +289,11 @@ export async function detectDokployUrl() {
         await $`docker port ${DOKPLOY_CONTAINER} ${DEFAULT_DOKPLOY_PORT}/tcp`
             .nothrow()
             .quiet();
-    const port = Number(res.stdout.split('\n')[0].split(':').pop());
+    const port = Number(res.stdout.split('\n')[0]?.split(':').pop());
     return `http://localhost:${port > 0 ? port : DEFAULT_DOKPLOY_PORT}`;
 }
 
-async function waitForDokploy(url) {
+async function waitForDokploy(url: string) {
     const title = 'Waiting for Dokploy to be ready...';
     if (process.env.CI) echo(chalk.blue(title));
     const deadline = Date.now() + 20 * 60_000;
@@ -309,25 +324,36 @@ async function waitForDokploy(url) {
 // ---------------------------------------------------------------------------
 
 /** Cached admin API key; creates the admin account + key on first use. */
-export async function getOrCreateApiKey(url) {
+export async function getOrCreateApiKey(
+    url: string,
+): Promise<{ apiKey: string; userId: string }> {
     // The dp client reads its config from process.env on first use; feed it the
     // sandbox URL here since this is the only place that knows it.
     process.env.DOKPLOY_URL = url;
     if (fs.existsSync(DOKPLOY_APIKEY_FILE)) {
         try {
-            const cached = JSON.parse(
+            const cached: unknown = JSON.parse(
                 await fs.readFile(DOKPLOY_APIKEY_FILE, 'utf8'),
             );
-            if (cached.apiKey && cached.userId) {
+            if (
+                cached &&
+                typeof cached === 'object' &&
+                'apiKey' in cached &&
+                'userId' in cached &&
+                typeof cached.apiKey === 'string' &&
+                typeof cached.userId === 'string' &&
+                cached.apiKey &&
+                cached.userId
+            ) {
                 process.env.DOKPLOY_API_KEY = cached.apiKey;
                 // Validate before trusting: cheap authenticated call; throws on a stale key.
                 await dp.project.All();
-                return cached;
+                return { apiKey: cached.apiKey, userId: cached.userId };
             }
         } catch {}
     }
     echo(chalk.blue('Creating Dokploy admin account and API key...'));
-    const post = (route, body) =>
+    const post = (route: string, body: unknown) =>
         fetch(`${url}/api/auth/${route}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Origin: url },
@@ -352,22 +378,25 @@ export async function getOrCreateApiKey(url) {
         .getSetCookie()
         .map((c) => c.split(';')[0])
         .join('; ');
-    const data = await fetch(`${url}/api/auth/get-session`, {
+    const data = (await fetch(`${url}/api/auth/get-session`, {
         headers: { Cookie: cookie, Origin: url },
-    }).then((r) => r.json());
-    if (!data?.user || !data?.session) {
+    }).then((r) => r.json())) as {
+        user?: { id?: string };
+        session?: { activeOrganizationId?: string };
+    } | null;
+    if (!data?.user?.id || !data?.session?.activeOrganizationId) {
         echo(chalk.red('Could not read the Dokploy admin session.'));
         process.exit(1);
     }
     // Bootstrap: no API key yet, authenticate with session cookie.
     process.env.DOKPLOY_COOKIE = cookie;
-    const keyData = await dp.user.CreateApiKey({
+    const keyData = (await dp.user.CreateApiKey({
         body: {
             name: 'sandbox-bootstrap',
             rateLimitEnabled: false,
             metadata: { organizationId: data.session.activeOrganizationId },
         },
-    });
+    })) as DokployApiKey;
     const created = { apiKey: keyData.key, userId: data.user.id };
     // Switch to API key auth for all subsequent dp.* calls.
     process.env.DOKPLOY_API_KEY = created.apiKey;
@@ -382,7 +411,15 @@ export async function getOrCreateApiKey(url) {
 // ---------------------------------------------------------------------------
 // public commands
 // ---------------------------------------------------------------------------
-export async function startSandbox({ port, registryUiPort, clean }) {
+export async function startSandbox({
+    port,
+    registryUiPort,
+    clean,
+}: {
+    port: number;
+    registryUiPort: number;
+    clean: boolean;
+}) {
     if (await containerRunning(DOKPLOY_CONTAINER)) {
         echo(
             chalk.red(
@@ -411,6 +448,10 @@ export async function startSandbox({ port, registryUiPort, clean }) {
         await fs.remove(`${CI_SSH_KEY_FILE}.pub`);
         await $`ssh-keygen -q -t ed25519 -N ${''} -C sandbox-ci -f ${CI_SSH_KEY_FILE}`;
         sshKey = await readSshKey();
+        if (!sshKey) {
+            echo(chalk.red('Failed to read newly generated CI SSH keypair.'));
+            process.exit(1);
+        }
     }
 
     if (process.platform === 'linux') {
@@ -493,7 +534,7 @@ export async function startSandbox({ port, registryUiPort, clean }) {
             const { userId } = await getOrCreateApiKey(dokployUrl);
 
             // Registry project + compose service
-            let project = (await dp.project.All()).find(
+            let project = ((await dp.project.All()) as DokployProject[]).find(
                 (p) => p.name === 'registry',
             );
             if (!project) {
@@ -501,24 +542,32 @@ export async function startSandbox({ port, registryUiPort, clean }) {
                 await dp.project.Create({
                     body: { name: 'registry', description: 'Local registry' },
                 });
-                project = (await dp.project.All()).find(
+                project = ((await dp.project.All()) as DokployProject[]).find(
                     (p) => p.name === 'registry',
                 );
             }
-            const environment = project.environments?.find(
+            const environment = project?.environments?.find(
                 (e) => e.name === 'production',
             );
-            if (!environment?.compose?.some((c) => c.name === 'registry')) {
+            if (!environment) {
+                echo(
+                    chalk.red(
+                        'Could not find "production" environment in registry project.',
+                    ),
+                );
+                process.exit(1);
+            }
+            if (!environment.compose?.some((c) => c.name === 'registry')) {
                 echo(chalk.blue('Creating registry compose service...'));
-                const registryCompose = await dp.compose.Create({
+                const registryCompose = (await dp.compose.Create({
                     body: {
                         name: 'registry',
-                        environmentId: environment?.environmentId,
+                        environmentId: environment.environmentId,
                         composeType: 'docker-compose',
                         sourceType: 'raw',
                         composeFile: REGISTRY_COMPOSE_YAML,
                     },
-                });
+                })) as DokployCompose;
                 await dp.compose.Deploy({
                     body: { composeId: registryCompose.composeId },
                 });
@@ -528,9 +577,9 @@ export async function startSandbox({ port, registryUiPort, clean }) {
             }
 
             // Registry GC cron
-            const schedules = await dp.schedule.List({
+            const schedules = (await dp.schedule.List({
                 query: { id: userId, scheduleType: 'dokploy-server' },
-            });
+            })) as DokploySchedule[];
             if (!schedules.some((s) => s.name === 'Registry GC')) {
                 echo(chalk.blue('Creating registry GC cron schedule...'));
                 await dp.schedule.Create({
@@ -561,7 +610,7 @@ export async function startSandbox({ port, registryUiPort, clean }) {
     } catch (err) {
         echo(
             chalk.red(
-                `${err?.message ?? String(err)}\nInstance left running. Inspect with \`docker logs ${DOKPLOY_CONTAINER}\`, or run \`pnpm sandbox stop\` to clean up.`,
+                `${formatError(err)}\nInstance left running. Inspect with \`docker logs ${DOKPLOY_CONTAINER}\`, or run \`pnpm sandbox stop\` to clean up.`,
             ),
         );
         process.exit(1);
@@ -573,7 +622,7 @@ export async function startSandbox({ port, registryUiPort, clean }) {
     );
 }
 
-export async function stopSandbox({ rm }) {
+export async function stopSandbox({ rm }: { rm: boolean }) {
     if (rm) {
         echo(chalk.blue('Removing sandbox (containers + network)...'));
         await compose({}, 'down');

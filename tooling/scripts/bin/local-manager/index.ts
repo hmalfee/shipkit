@@ -1,30 +1,34 @@
 #!/usr/bin/env node
 import { $, chalk, echo, path } from 'zx';
 
-import { getWorkspaceRoot } from '../../lib/workspace.js';
-import { ensureProxy } from './proxy-client.js';
-import { pruneDeadRoutes, registerRoutes } from './routes.js';
+import type { ProxyInfo } from './proxy-client.ts';
+import type { ProxyMode, SessionState } from './sessions.ts';
+
+import { formatErrorStack } from '../../lib/errors.ts';
+import { getWorkspaceRoot } from '../../lib/workspace.ts';
+import { ensureProxy } from './proxy-client.ts';
+import { pruneDeadRoutes, registerRoutes } from './routes.ts';
 import {
     claimSession,
     cleanupSession,
     cleanupSessionSync,
-} from './sessions.js';
+} from './sessions.ts';
 import {
     getLanIp,
     parseMode,
     shellQuote,
     toEnvKey,
     validateNames,
-} from './utils.js';
+} from './utils.ts';
 import {
     discoverWorkspacePackages,
     injectAppUrls,
     killStaleNextDev,
-} from './workspace-urls.js';
+} from './workspace-urls.ts';
 
-const tag = (label, color = chalk.gray) => color(label.padEnd(7));
+const tag = (label: string, color = chalk.gray) => color(label.padEnd(7));
 
-function logProxyStatus(proxyInfo) {
+function logProxyStatus(proxyInfo: ProxyInfo) {
     const modeDetail =
         proxyInfo.mode === 'sslip'
             ? `sslip (${proxyInfo.tld})`
@@ -70,7 +74,13 @@ function logProxyStatus(proxyInfo) {
     }
 }
 
-function logRoute(hostname, port, envLabel, mode, lanIp) {
+function logRoute(
+    hostname: string,
+    port: number,
+    envLabel: string,
+    mode: ProxyMode,
+    lanIp: string | null,
+) {
     const lanNote =
         mode === 'sslip'
             ? chalk.gray('  [lan direct]')
@@ -89,13 +99,9 @@ function logRoute(hostname, port, envLabel, mode, lanIp) {
  * and hands every caller the same promise. The signal handlers and the
  * command's failure path all go through it, so whichever fires first does the
  * work and the others wait for it instead of killing the process mid-cleanup.
- *
- * @param {import('./sessions.js').SessionState} session
- * @returns {() => Promise<void>}
  */
-function installCleanup(session) {
-    /** @type {Promise<void> | null} */
-    let started = null;
+function installCleanup(session: SessionState): () => Promise<void> {
+    let started: Promise<void> | null = null;
     const cleanup = () =>
         (started ??= cleanupSession(session).then(() => {
             if (session.hostnames.length > 0) {
@@ -118,11 +124,12 @@ function installCleanup(session) {
     });
 
     for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-        process.once(sig, async () => {
-            await cleanup();
-            // Our listener is consumed by now, so this takes the default
-            // action and terminates the process.
-            process.kill(process.pid, sig);
+        process.once(sig, () => {
+            void cleanup().then(() => {
+                // Our listener is consumed by now, so this takes the default
+                // action and terminates the process.
+                process.kill(process.pid, sig);
+            });
         });
     }
 
@@ -136,11 +143,13 @@ function installCleanup(session) {
  * for zero/one name or one `<NAME>_PORT` per name for two or more).
  */
 async function main() {
-    // Internal daemon entrypoint so `index.js` stays the sole bin entry.
+    // Internal daemon entrypoint so `index.ts` stays the sole bin entry.
     if (process.argv[2] === '--__proxy') {
-        const { runProxy } = await import('./proxy.js');
-        await runProxy(process.argv.slice(3)).catch((err) => {
-            console.error(`local-proxy fatal error: ${err?.stack ?? err}`);
+        const { runProxy } = await import('./proxy.ts');
+        await runProxy(process.argv.slice(3)).catch((err: unknown) => {
+            echo(
+                chalk.red(`local-proxy fatal error: ${formatErrorStack(err)}`),
+            );
             process.exit(1);
         });
         return;
@@ -182,7 +191,7 @@ async function main() {
     const currentPkg = packages.find(
         (p) => path.resolve(p.dir) === path.resolve(process.cwd()),
     );
-    const routeName = singleName || currentPkg?.shortName;
+    const routeName = singleName ?? currentPkg?.shortName;
 
     // URL vars for every workspace package, plus any explicitly named routes.
     // `routeName` needs no separate add: it is either `singleName` (in
@@ -228,8 +237,7 @@ async function main() {
 
     const proxyInfo = await ensureProxy(mode, lanIp);
     logProxyStatus(proxyInfo);
-    /** @type {import('./sessions.js').SessionState} */
-    const session = {
+    const session: SessionState = {
         sessionFile,
         hostnames: [],
     };
@@ -267,13 +275,17 @@ async function main() {
             process.env[envKey] = String(port);
             logRoute(hostname, port, envKey, mode, lanIp);
         }
-    } else if (currentPkg || singleName) {
-        const [{ hostname, port }] = await registerRoutes(
+    } else if (routeName) {
+        const [entry] = await registerRoutes(
             [routeName],
             mode,
             lanIp,
             session.hostnames,
         );
+        if (!entry) {
+            throw new Error(`Failed to register route for ${routeName}`);
+        }
+        const { hostname, port } = entry;
         process.env.PORT = String(port);
         process.env.HOST = '127.0.0.1';
         logRoute(hostname, port, 'PORT', mode, lanIp);
@@ -289,12 +301,17 @@ async function main() {
         // while a signal handler may still be mid-cleanup; exiting here
         // without waiting would cut it short and leak routes.
         await cleanup();
-        if (p.signal) {
-            process.kill(process.pid, p.signal);
-            return;
+        if (p && typeof p === 'object') {
+            if ('signal' in p && typeof p.signal === 'string' && p.signal) {
+                process.kill(process.pid, p.signal as NodeJS.Signals);
+                return;
+            }
+            if ('exitCode' in p && typeof p.exitCode === 'number') {
+                process.exit(p.exitCode);
+            }
         }
-        process.exit(p.exitCode ?? 1);
+        process.exit(1);
     }
 }
 
-main();
+void main();

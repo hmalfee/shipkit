@@ -1,28 +1,37 @@
 #!/usr/bin/env node
 import { chalk, echo, fs, path } from 'zx';
 
+import type { TaskConfig } from './match.ts';
+
 import {
     findRepoRoot,
     hideUnstagedChanges,
     registerRestoreOnExit,
     restoreUnstagedChanges,
     verifyGitState,
-} from './git.js';
+} from './git.ts';
 import {
     buildTaskMatchers,
     resolveWorkspacePackagesIfNeeded,
     taskMatchesStagedFiles,
-} from './match.js';
-import { runTask } from './tasks.js';
+} from './match.ts';
+import { runTask } from './tasks.ts';
 
-function loadConfig(repoRoot) {
+function loadConfig(repoRoot: string): unknown {
     const pkgPath = path.join(repoRoot, 'package.json');
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    if (pkg['run-on-staged']) return pkg['run-on-staged'];
+    const pkg: unknown = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    if (
+        pkg &&
+        typeof pkg === 'object' &&
+        'run-on-staged' in pkg &&
+        pkg['run-on-staged']
+    ) {
+        return pkg['run-on-staged'];
+    }
 
     const rcPath = path.join(repoRoot, '.run-on-staged.json');
     if (fs.existsSync(rcPath))
-        return JSON.parse(fs.readFileSync(rcPath, 'utf8'));
+        return JSON.parse(fs.readFileSync(rcPath, 'utf8')) as unknown;
 
     echo(chalk.red('No run-on-staged config found.'));
     process.exit(1);
@@ -34,21 +43,74 @@ function loadConfig(repoRoot) {
  *  - array of objects: `[{ command, name?, env?, match? }]`
  *  - mixed array of both
  */
-function normalizeTasks(config) {
+function normalizeTasks(config: unknown): TaskConfig[] {
     if (!Array.isArray(config)) {
         echo(chalk.red('Invalid config: run-on-staged must be an array.'));
         process.exit(1);
     }
-    return config.map((entry) => {
+    return config.map((entry: unknown) => {
         if (typeof entry === 'string') {
             return { name: entry, command: entry, env: {}, match: null };
         }
-        return {
-            name: entry.name ?? entry.command,
-            command: entry.command,
-            env: entry.env ?? {},
-            match: entry.match?.length ? entry.match : null,
-        };
+        if (
+            !entry ||
+            typeof entry !== 'object' ||
+            !('command' in entry) ||
+            typeof entry.command !== 'string'
+        ) {
+            echo(
+                chalk.red(
+                    'Invalid config: each run-on-staged entry must be a string or an object with a string "command".',
+                ),
+            );
+            process.exit(1);
+        }
+        const raw = entry as Record<string, unknown> & { command: string };
+        const name = typeof raw.name === 'string' ? raw.name : raw.command;
+        const env: Record<string, string> = {};
+        if (raw.env !== undefined) {
+            if (
+                !raw.env ||
+                typeof raw.env !== 'object' ||
+                Array.isArray(raw.env)
+            ) {
+                echo(
+                    chalk.red(
+                        `Invalid config: "env" for task "${name}" must be an object.`,
+                    ),
+                );
+                process.exit(1);
+            }
+            for (const [k, v] of Object.entries(raw.env)) {
+                if (typeof v !== 'string') {
+                    echo(
+                        chalk.red(
+                            `Invalid config: env "${k}" for task "${name}" must be a string.`,
+                        ),
+                    );
+                    process.exit(1);
+                }
+                env[k] = v;
+            }
+        }
+        let match: string[] | null = null;
+        if (raw.match !== undefined) {
+            if (
+                !Array.isArray(raw.match) ||
+                !raw.match.every(
+                    (item): item is string => typeof item === 'string',
+                )
+            ) {
+                echo(
+                    chalk.red(
+                        `Invalid config: "match" for task "${name}" must be an array of strings.`,
+                    ),
+                );
+                process.exit(1);
+            }
+            match = raw.match.length ? raw.match : null;
+        }
+        return { name, command: raw.command, env, match };
     });
 }
 
@@ -117,4 +179,4 @@ async function main() {
     echo(chalk.green('\n✓ All tasks passed'));
 }
 
-main();
+void main();

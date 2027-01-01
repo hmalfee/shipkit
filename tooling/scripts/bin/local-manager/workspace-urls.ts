@@ -1,20 +1,23 @@
 import { chalk, echo, fs, path } from 'zx';
 
-import { resolveWorkspacePackages } from '../../lib/workspace.js';
-import { run, toEnvKey } from './utils.js';
+import type { ProxyMode } from './sessions.ts';
+
+import { formatError } from '../../lib/errors.ts';
+import { resolveWorkspacePackages } from '../../lib/workspace.ts';
+import { run, toEnvKey } from './utils.ts';
 
 /**
  * Finds all workspace packages; warns on short-name collisions (e.g.
  * `@teamA/api` and `@teamB/api` both → `api`). Returns `{name, shortName, dir}[]`.
  */
-export async function discoverWorkspacePackages(rootDir) {
+export async function discoverWorkspacePackages(rootDir: string) {
     let raw;
     try {
         raw = await resolveWorkspacePackages(rootDir);
     } catch (err) {
         echo(
             chalk.red(
-                `Failed to resolve workspace packages via pnpm: ${err.message}`,
+                `Failed to resolve workspace packages via pnpm: ${formatError(err)}`,
             ),
         );
         return [];
@@ -22,12 +25,13 @@ export async function discoverWorkspacePackages(rootDir) {
 
     // Detect short-name collisions before they silently clobber each
     // other's env vars below.
-    const seen = new Map();
-    const packages = [];
+    const seen = new Map<string, { name: string; relDir: string }>();
+    const packages: Array<{ name: string; shortName: string; dir: string }> =
+        [];
 
     for (const [name, relDir] of raw) {
         if (relDir === '.') continue;
-        const short = name.split('/').pop();
+        const short = name.split('/').pop() ?? name;
         const prior = seen.get(short);
         if (prior) {
             echo(
@@ -52,7 +56,11 @@ export async function discoverWorkspacePackages(rootDir) {
  * point at the same URL here, but the split matters in prod, where
  * browser-facing and server-to-server URLs can differ.
  */
-export function injectAppUrls(shortNames, mode, lanIp) {
+export function injectAppUrls(
+    shortNames: string[],
+    mode: ProxyMode,
+    lanIp: string | null,
+) {
     for (const name of shortNames) {
         const url =
             mode === 'sslip'
@@ -69,7 +77,7 @@ export function injectAppUrls(shortNames, mode, lanIp) {
  * Kills a stale Next.js dev-server lock. Verifies the PID actually belongs
  * to a Next.js process first — PID reuse could otherwise kill the wrong one.
  */
-export async function killStaleNextDev(appDir) {
+export async function killStaleNextDev(appDir: string) {
     const lockPath = path.join(appDir, '.next/dev/lock');
     if (!fs.existsSync(lockPath)) return;
 
@@ -77,22 +85,30 @@ export async function killStaleNextDev(appDir) {
     try {
         const lockContent = (await fs.readFile(lockPath, 'utf8')).trim();
         try {
-            const parsed = JSON.parse(lockContent);
-            pid = parsed.pid ? String(parsed.pid) : lockContent;
+            const parsed: unknown = JSON.parse(lockContent);
+            pid =
+                parsed &&
+                typeof parsed === 'object' &&
+                'pid' in parsed &&
+                (typeof parsed.pid === 'number' ||
+                    typeof parsed.pid === 'string') &&
+                parsed.pid
+                    ? String(parsed.pid)
+                    : lockContent;
         } catch {
             pid = lockContent;
         }
     } catch {
         return;
     }
-    if (!pid) return fs.remove(lockPath).catch(() => {});
+    if (!pid) return fs.remove(lockPath).catch(() => undefined);
 
     let isNext = false;
     const cmdlinePath = `/proc/${pid}/cmdline`;
     if (fs.existsSync(cmdlinePath)) {
         try {
-            const cmdline = (await fs.readFile(cmdlinePath, 'utf8')).replace(
-                /\0/g,
+            const cmdline = (await fs.readFile(cmdlinePath, 'utf8')).replaceAll(
+                '\0',
                 ' ',
             );
             isNext = /next/i.test(cmdline);
@@ -120,7 +136,7 @@ export async function killStaleNextDev(appDir) {
     }
 
     if (dead) {
-        await fs.remove(lockPath).catch(() => {});
+        await fs.remove(lockPath).catch(() => undefined);
     } else {
         echo(chalk.red(`Failed to kill PID ${pid} — lock file left in place.`));
     }

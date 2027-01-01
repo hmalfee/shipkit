@@ -1,23 +1,40 @@
 import { chalk, echo, YAML } from 'zx';
 
-import { dokploy as dp } from '../../lib/dokploy/index.js';
-import { getWorkspaceRoot, resolvePackagesUnder } from '../../lib/workspace.js';
+import type {
+    DokployApplication,
+    DokployDomain,
+    DokployProject,
+    TraefikConfig,
+} from '../../lib/dokploy/responses.ts';
+
+import { dokploy as dp } from '../../lib/dokploy/index.ts';
+import { readTraefikConfigString } from '../../lib/dokploy/responses.ts';
+import { formatError } from '../../lib/errors.ts';
+import { getWorkspaceRoot, resolvePackagesUnder } from '../../lib/workspace.ts';
 import {
     appendGeneratedVars,
     requireEnvironmentId,
     resolveAppConfig,
-} from './utils.js';
+} from './utils.ts';
 
-async function ensureApplication({ envId, applications, app }) {
+async function ensureApplication({
+    envId,
+    applications,
+    app,
+}: {
+    envId: string;
+    applications: Array<{ name?: string; applicationId?: string }>;
+    app: string;
+}): Promise<string> {
     const existing = applications.find((a) => a.name === app);
-    if (existing) {
+    if (existing?.applicationId) {
         echo(`  ${app} -> existing application ${existing.applicationId}`);
         return existing.applicationId;
     }
 
-    const created = await dp.application.Create({
+    const created = (await dp.application.Create({
         body: { name: app, appName: app, environmentId: envId },
-    });
+    })) as Partial<DokployApplication>;
     if (!created.applicationId) {
         echo(
             chalk.red(
@@ -42,6 +59,14 @@ async function ensureDomainsAndRedirect({
     staging,
     repoRoot,
     appDir,
+}: {
+    app: string;
+    applicationId: string;
+    projectName: string;
+    baseDomain: string;
+    staging: boolean;
+    repoRoot: string;
+    appDir: string;
 }) {
     const env = staging ? 'staging' : 'production';
     const cfg = await resolveAppConfig({
@@ -57,7 +82,7 @@ async function ensureDomainsAndRedirect({
     // This is exact and TLD-agnostic — no dot-counting heuristics needed.
     // We normalize to lowercase for strict comparison.
     let bare = host.toLowerCase();
-    let www = null;
+    let www: string | null = null;
     const normalizedBase = baseDomain.toLowerCase();
 
     if (bare === normalizedBase) {
@@ -67,12 +92,10 @@ async function ensureDomainsAndRedirect({
         www = host.toLowerCase();
     }
 
-    const existing = new Set(
-        (
-            (await dp.domain.ByApplicationId({ query: { applicationId } })) ??
-            []
-        ).map((d) => d.host),
-    );
+    const existingDomains = (await dp.domain.ByApplicationId({
+        query: { applicationId },
+    })) as DokployDomain[] | null | undefined;
+    const existing = new Set((existingDomains ?? []).map((d) => d.host));
 
     const domainsToEnsure = www ? [bare, www] : [host];
 
@@ -97,9 +120,9 @@ async function ensureDomainsAndRedirect({
 
     // Configure www redirect if applicable
     if (www) {
-        const appDetails = await dp.application.One({
+        const appDetails = (await dp.application.One({
             query: { applicationId },
-        });
+        })) as DokployApplication;
         if (
             !(appDetails.redirects ?? []).some(
                 (r) =>
@@ -126,18 +149,31 @@ async function ensureDomainsAndRedirect({
 }
 
 // --- Domain strategy 2: no base domain, let Dokploy generate a traefik.me host ---
-function extractHost(res) {
+function extractHost(res: unknown): string {
     // The SDK's OpenAPI types leave this response untyped, so accept
     // either a bare string or an object with a domain/host field.
-    const host = typeof res === 'string' ? res : (res?.domain ?? res?.host);
+    const obj =
+        res && typeof res === 'object'
+            ? (res as { domain?: unknown; host?: unknown })
+            : null;
+    const host = typeof res === 'string' ? res : (obj?.domain ?? obj?.host);
     return typeof host === 'string' ? host.trim().toLowerCase() : '';
 }
-async function ensureGeneratedDomain({ app, applicationId, appName }) {
+async function ensureGeneratedDomain({
+    app,
+    applicationId,
+    appName,
+}: {
+    app: string;
+    applicationId: string;
+    appName: string;
+}) {
     const existing =
-        (await dp.domain.ByApplicationId({ query: { applicationId } })) ?? [];
+        ((await dp.domain.ByApplicationId({ query: { applicationId } })) as
+            DokployDomain[] | null | undefined) ?? [];
     // generateDomain embeds a random hash, so calling it on every run would
     // create a new host on each deploy. Reuse whatever is already attached.
-    if (existing.length > 0) {
+    if (existing.length > 0 && existing[0]) {
         const host = existing[0].host;
         echo(`  ${app} -> domain already exists: http://${host}`);
         return host;
@@ -169,6 +205,11 @@ export async function ensureApps({
     appsDir = './apps',
     baseDomain,
     staging = false,
+}: {
+    projectId: string;
+    appsDir?: string;
+    baseDomain?: string;
+    staging?: boolean;
 }) {
     const repoRoot = await getWorkspaceRoot();
     const appPackages = await resolvePackagesUnder(repoRoot, appsDir);
@@ -187,7 +228,9 @@ export async function ensureApps({
         );
     }
 
-    const project = await dp.project.One({ query: { projectId } });
+    const project = (await dp.project.One({
+        query: { projectId },
+    })) as DokployProject;
     const projectName = project.name;
     const envId = requireEnvironmentId(
         project,
@@ -197,7 +240,7 @@ export async function ensureApps({
         project.environments?.find((e) => e.environmentId === envId)
             ?.applications ?? [];
 
-    const lines = [];
+    const lines: string[] = [];
     for (const app of apps) {
         const applicationId = await ensureApplication({
             envId,
@@ -206,9 +249,18 @@ export async function ensureApps({
         });
         // appName is Dokploy's internal name (needed both for the generated
         // domain and for the internal URL), so fetch it before the domain step.
-        const { appName } = await dp.application.One({
+        const { appName } = (await dp.application.One({
             query: { applicationId },
-        });
+        })) as DokployApplication;
+        const appDir = appPackages.get(app);
+        if (!appDir) {
+            echo(
+                chalk.red(
+                    `Could not resolve workspace directory for app "${app}".`,
+                ),
+            );
+            process.exit(1);
+        }
         const host = baseDomain
             ? await ensureDomainsAndRedirect({
                   app,
@@ -217,7 +269,7 @@ export async function ensureApps({
                   baseDomain,
                   staging: Boolean(staging),
                   repoRoot,
-                  appDir: appPackages.get(app),
+                  appDir,
               })
             : await ensureGeneratedDomain({ app, applicationId, appName });
 
@@ -239,23 +291,24 @@ export async function ensureApps({
     appendGeneratedVars(lines);
 }
 
-async function applyTraefikStagingConfig({ appId }) {
-    const app = await dp.application.One({ query: { applicationId: appId } });
+async function applyTraefikStagingConfig({ appId }: { appId: string }) {
+    const app = (await dp.application.One({
+        query: { applicationId: appId },
+    })) as DokployApplication;
     const { name: appName } = app;
 
     // Load existing config; fall back to empty object if it's missing/unparsable
     const data = await dp.application.ReadTraefikConfig({
         query: { applicationId: appId },
     });
-    const currentConfigStr =
-        typeof data === 'string' ? data : (data?.traefikConfig ?? '');
-    let config;
+    const currentConfigStr = readTraefikConfigString(data);
+    let config: TraefikConfig;
     try {
-        config = YAML.parse(currentConfigStr) || {};
+        config = (YAML.parse(currentConfigStr) as TraefikConfig | null) ?? {};
     } catch (e) {
         echo(
             chalk.yellow(
-                `  Warning: could not parse existing Traefik config for ${appName}, overwriting. (${e.message})`,
+                `  Warning: could not parse existing Traefik config for ${appName}, overwriting. (${formatError(e)})`,
             ),
         );
         config = {};
@@ -282,6 +335,7 @@ async function applyTraefikStagingConfig({ appId }) {
     );
     for (const key of routerKeys) {
         const router = config.http.routers[key];
+        if (!router) continue;
         router.middlewares ??= [];
         if (!router.middlewares.includes(noindexMiddlewareName)) {
             router.middlewares.push(noindexMiddlewareName);
@@ -294,7 +348,7 @@ async function applyTraefikStagingConfig({ appId }) {
             service: router.service,
             entryPoints: router.entryPoints,
             middlewares: [noindexMiddlewareName],
-            ...(router.tls && { tls: router.tls }),
+            ...(router.tls ? { tls: router.tls } : {}),
         };
     }
 

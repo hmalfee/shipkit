@@ -1,10 +1,20 @@
 import { chalk, echo } from 'zx';
 
-import { dokploy as dp } from '../../lib/dokploy/index.js';
-import { requireEnvironmentId } from './utils.js';
+import type { DokployProject } from '../../lib/dokploy/responses.ts';
 
-export async function stopProject({ projectId, staging = false }) {
-    const project = await dp.project.One({ query: { projectId } });
+import { dokploy as dp } from '../../lib/dokploy/index.ts';
+import { requireEnvironmentId } from './utils.ts';
+
+export async function stopProject({
+    projectId,
+    staging = false,
+}: {
+    projectId: string;
+    staging?: boolean;
+}) {
+    const project = (await dp.project.One({
+        query: { projectId },
+    })) as DokployProject;
 
     const envName = staging ? 'staging' : 'production';
     const envId = requireEnvironmentId(project, envName);
@@ -21,7 +31,7 @@ export async function stopProject({ projectId, staging = false }) {
                 body: { applicationId: app.applicationId },
             });
             echo(chalk.green(`  Stopped app ${app.name}`));
-        } catch (e) {
+        } catch {
             echo(
                 chalk.yellow(
                     `  Failed to stop app ${app.name} (maybe already stopped)`,
@@ -35,7 +45,7 @@ export async function stopProject({ projectId, staging = false }) {
         try {
             await dp.postgres.Stop({ body: { postgresId: db.postgresId } });
             echo(chalk.green(`  Stopped postgres ${db.name}`));
-        } catch (e) {
+        } catch {
             echo(
                 chalk.yellow(
                     `  Failed to stop postgres ${db.name} (maybe already stopped)`,
@@ -49,7 +59,7 @@ export async function stopProject({ projectId, staging = false }) {
         try {
             await dp.redis.Stop({ body: { redisId: db.redisId } });
             echo(chalk.green(`  Stopped redis ${db.name}`));
-        } catch (e) {
+        } catch {
             echo(
                 chalk.yellow(
                     `  Failed to stop redis ${db.name} (maybe already stopped)`,
@@ -63,7 +73,7 @@ export async function stopProject({ projectId, staging = false }) {
         try {
             await dp.mongo.Stop({ body: { mongoId: db.mongoId } });
             echo(chalk.green(`  Stopped mongo ${db.name}`));
-        } catch (e) {
+        } catch {
             echo(
                 chalk.yellow(
                     `  Failed to stop mongo ${db.name} (maybe already stopped)`,

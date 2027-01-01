@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import { cancel, isCancel, select } from '@clack/prompts';
 import { $, chalk, echo, fs, os, path } from 'zx';
 
-import { timed } from '../../lib/timed.js';
-import { resolvePackagesUnder } from '../../lib/workspace.js';
+import { formatError, formatErrorStack } from '../../lib/errors.ts';
+import { timed } from '../../lib/timed.ts';
+import { resolvePackagesUnder } from '../../lib/workspace.ts';
 
 $.verbose = false;
 
@@ -33,10 +34,27 @@ if (!(await fs.pathExists(rootPkgPath))) {
     echo(chalk.red(`Error: root package.json not found at ${rootPkgPath}`));
     process.exit(1);
 }
-const rootPkg = await fs.readJson(rootPkgPath);
-const nodeVersion = rootPkg.engines?.node?.split('.')[0];
-const pnpmVersion = rootPkg.packageManager?.split('@')[1];
-const turboVersion = rootPkg.devDependencies?.turbo;
+const rootPkg: unknown = await fs.readJson(rootPkgPath);
+const rootPkgObj =
+    rootPkg && typeof rootPkg === 'object'
+        ? (rootPkg as {
+              engines?: { node?: unknown };
+              packageManager?: unknown;
+              devDependencies?: { turbo?: unknown };
+          })
+        : null;
+const nodeVersion =
+    typeof rootPkgObj?.engines?.node === 'string'
+        ? rootPkgObj.engines.node.split('.')[0]
+        : undefined;
+const pnpmVersion =
+    typeof rootPkgObj?.packageManager === 'string'
+        ? rootPkgObj.packageManager.split('@')[1]
+        : undefined;
+const turboVersion =
+    typeof rootPkgObj?.devDependencies?.turbo === 'string'
+        ? rootPkgObj.devDependencies.turbo
+        : undefined;
 if (!nodeVersion || !pnpmVersion || !turboVersion) {
     echo(
         chalk.red(
@@ -59,8 +77,8 @@ const appsWithDockerfile = (
         }),
     )
 )
-    .filter(Boolean)
-    .sort();
+    .filter((n) => n !== null)
+    .sort((a, b) => a.localeCompare(b));
 
 if (!appName) {
     if (appsWithDockerfile.length === 0) {
@@ -80,6 +98,11 @@ if (!appName) {
         }
         appName = selected;
     }
+}
+
+if (!appName) {
+    echo(chalk.red('No app selected.'));
+    process.exit(1);
 }
 
 const appFolder = appsPackages.get(appName);
@@ -103,7 +126,7 @@ if (!(await fs.pathExists(dockerfilePath))) {
     process.exit(1);
 }
 
-let envFilePath = null;
+let envFilePath: string | null = null;
 if (envFileArg) {
     const raw = envFileArg
         .split('=')
@@ -141,7 +164,7 @@ const PNPM_CACHE_MOUNT = `--mount=type=cache,id=${PNPM_CACHE_ID},target=/pnpm/st
 // Pre-populates the BuildKit cache mount from the host pnpm store.
 // Runs as an isolated build so it doesn't affect the app's layer cache,
 // and skips via a lockfile-hash marker if already seeded on this builder.
-async function seedPnpmCache(storeDir) {
+async function seedPnpmCache(storeDir: string) {
     const versionDir = path.basename(storeDir);
     try {
         const lockHash = crypto
@@ -197,7 +220,7 @@ async function seedPnpmCache(storeDir) {
     } catch (e) {
         echo(
             chalk.yellow(
-                `pnpm cache seed failed, continuing without it: ${e.message ?? e}`,
+                `pnpm cache seed failed, continuing without it: ${formatError(e)}`,
             ),
         );
     }
@@ -250,7 +273,7 @@ async function shouldSeedPnpm() {
 
 if (await shouldSeedPnpm()) {
     const major = `v${pnpmVersion.split('.')[0]}`;
-    let storeDir = null;
+    let storeDir: string | null = null;
     try {
         const p = (await $`pnpm store path --silent`.quiet()).stdout.trim();
         const dir = path.basename(p) === major ? p : path.join(p, major);
@@ -270,7 +293,7 @@ try {
     const secretArgs = envFilePath
         ? ['--secret', `id=env_build,src=${envFilePath}`]
         : [];
-    let envHashArgs = [];
+    let envHashArgs: string[] = [];
     if (envFilePath) {
         const content = await fs.readFile(envFilePath, 'utf8');
         const hash = crypto.createHash('sha256').update(content).digest('hex');
@@ -298,7 +321,7 @@ try {
     );
 
     // Report top-level directory sizes in build context to spot unexpected bloat
-    const dirSizes = {};
+    const dirSizes: Record<string, number> = {};
     for (const f of files) {
         let size = 0;
         try {
@@ -326,7 +349,12 @@ try {
                     if (!fallbackToCopy) await fs.link(src, dest);
                     else await fs.copy(src, dest);
                 } catch (e) {
-                    if (e.code === 'EXDEV') {
+                    if (
+                        e &&
+                        typeof e === 'object' &&
+                        'code' in e &&
+                        e.code === 'EXDEV'
+                    ) {
                         fallbackToCopy = true;
                         await fs.copy(src, dest);
                     } else throw e;
@@ -364,7 +392,14 @@ try {
         await fs.rm(tmp, { recursive: true, force: true });
     }
 } catch (e) {
-    if (e.exitCode !== undefined) process.exit(e.exitCode);
-    echo(chalk.red(e.stack || e));
+    if (
+        e &&
+        typeof e === 'object' &&
+        'exitCode' in e &&
+        typeof e.exitCode === 'number'
+    ) {
+        process.exit(e.exitCode);
+    }
+    echo(chalk.red(formatErrorStack(e)));
     process.exit(1);
 }

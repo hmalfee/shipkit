@@ -4,26 +4,55 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 
+import { chalk, echo } from 'zx';
+
+import type { ChildProcess } from 'node:child_process';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
+
+import { formatError, getErrorCode } from '../../lib/errors.ts';
+import { isLiveRouteEntry } from './routes.ts';
 import {
     isLoopbackAddress,
     isStatusHost,
     renderStatusHtml,
-} from './status-ui.js';
+} from './status-ui.ts';
 import {
     EXIT_EACCES,
     EXIT_EADDRINUSE,
     fixOwnership,
     HEALTH_HEADER,
     isAlivePid,
-} from './utils.js';
+} from './utils.ts';
 
 const IDLE_INTERVAL_MS = 2000;
 const IDLE_TICKS_TO_EXIT = 2;
 const RELOAD_DEBOUNCE_MS = 50;
 const CONNECT_TIMEOUT_MS = 5000;
 
-function parseArgs(argv) {
-    const opts = {
+interface LiveRoute {
+    port: number;
+    pid: number;
+}
+
+interface ProxyOptions {
+    stateDir: string;
+    mode: string;
+    tld: string;
+    lanIp: string | null;
+    port: number;
+    idleExit: boolean;
+}
+
+function parseArgs(argv: string[]): ProxyOptions {
+    const opts: {
+        stateDir: string | null;
+        mode: string;
+        tld: string;
+        lanIp: string | null;
+        port: number;
+        idleExit: boolean;
+    } = {
         stateDir: null,
         mode: 'local',
         tld: 'local',
@@ -33,30 +62,33 @@ function parseArgs(argv) {
     };
     for (let i = 0; i < argv.length; i++) {
         const flag = argv[i];
-        if (flag === '--state-dir') opts.stateDir = argv[++i];
-        else if (flag === '--mode') opts.mode = argv[++i];
-        else if (flag === '--tld') opts.tld = argv[++i];
-        else if (flag === '--lan-ip') opts.lanIp = argv[++i] || null;
-        else if (flag === '--port') opts.port = Number.parseInt(argv[++i], 10);
+        if (flag === '--state-dir') opts.stateDir = argv[++i] ?? null;
+        else if (flag === '--mode') opts.mode = argv[++i] ?? '';
+        else if (flag === '--tld') opts.tld = argv[++i] ?? '';
+        else if (flag === '--lan-ip') {
+            const val = argv[++i];
+            opts.lanIp = val && val.length > 0 ? val : null;
+        } else if (flag === '--port')
+            opts.port = Number.parseInt(argv[++i] ?? '', 10);
         else if (flag === '--no-idle-exit') opts.idleExit = false;
     }
     if (opts.mode !== 'local' && opts.mode !== 'sslip') {
-        console.error(`proxy: invalid --mode: ${opts.mode}`);
+        echo(chalk.red(`proxy: invalid --mode: ${opts.mode}`));
         process.exit(1);
     }
     if (!opts.stateDir || !path.isAbsolute(opts.stateDir)) {
-        console.error('proxy: --state-dir must be an absolute path');
+        echo(chalk.red('proxy: --state-dir must be an absolute path'));
         process.exit(1);
     }
     if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) {
-        console.error(`proxy: invalid --port: ${opts.port}`);
+        echo(chalk.red(`proxy: invalid --port: ${opts.port}`));
         process.exit(1);
     }
-    return opts;
+    return { ...opts, stateDir: opts.stateDir };
 }
 
 /** Extracts lowercase hostname from a Host header, stripping any trailing :port. */
-function normalizeHost(rawHost) {
+function normalizeHost(rawHost: string | undefined): string {
     if (!rawHost) return '';
     const trimmed = String(rawHost).trim().toLowerCase();
     if (trimmed.startsWith('[')) {
@@ -68,11 +100,11 @@ function normalizeHost(rawHost) {
 }
 
 /** Connects once to a single loopback family. */
-function connectFamily(host, port) {
+function connectFamily(host: string, port: number): Promise<net.Socket> {
     return new Promise((resolve, reject) => {
         const sock = net.connect({ host, port });
         let settled = false;
-        const done = (err) => {
+        const done = (err: unknown) => {
             if (settled) return;
             settled = true;
             sock.setTimeout(0);
@@ -81,13 +113,19 @@ function connectFamily(host, port) {
             sock.removeListener('timeout', onTimeout);
             if (err) {
                 sock.destroy();
-                reject(err);
+                reject(
+                    err instanceof Error
+                        ? err
+                        : new Error(
+                              typeof err === 'string' ? err : formatErr(err),
+                          ),
+                );
             } else {
                 resolve(sock);
             }
         };
         const onConnect = () => done(null);
-        const onError = (err) => done(err);
+        const onError = (err: unknown) => done(err);
         const onTimeout = () =>
             done(
                 Object.assign(new Error('Upstream connect timeout'), {
@@ -106,18 +144,28 @@ function connectFamily(host, port) {
  * IPv6 on ECONNREFUSED. Immune to `--no-network-family-autoselection` and
  * safe to await before piping request bodies or HTTP upgrades.
  */
-async function connectLoopback(port) {
+function formatErr(err: unknown): string {
+    const code = getErrorCode(err);
+    if (typeof code === 'string' && code) return code;
+    if (err && typeof err === 'object' && 'message' in err) {
+        if (typeof err.message === 'string' && err.message) return err.message;
+    }
+    return 'error';
+}
+
+async function connectLoopback(port: number): Promise<net.Socket> {
     try {
         return await connectFamily('127.0.0.1', port);
     } catch (err) {
-        if (err?.code === 'ECONNREFUSED') {
+        if (getErrorCode(err) === 'ECONNREFUSED') {
             try {
                 return await connectFamily('::1', port);
             } catch (v6Err) {
+                const v6Code = getErrorCode(v6Err);
                 if (
-                    v6Err?.code === 'EADDRNOTAVAIL' ||
-                    v6Err?.code === 'EAFNOSUPPORT' ||
-                    v6Err?.code === 'ENETUNREACH'
+                    v6Code === 'EADDRNOTAVAIL' ||
+                    v6Code === 'EAFNOSUPPORT' ||
+                    v6Code === 'ENETUNREACH'
                 ) {
                     throw err;
                 }
@@ -128,14 +176,19 @@ async function connectLoopback(port) {
     }
 }
 
-function acceptsHtml(req) {
+function acceptsHtml(req: IncomingMessage): boolean {
     return (
         req.method === 'GET' &&
         /text\/html/i.test(String(req.headers.accept ?? ''))
     );
 }
 
-function sendNotFound(res, hostname, routes, opts) {
+function sendNotFound(
+    res: ServerResponse,
+    hostname: string,
+    routes: Map<string, LiveRoute>,
+    opts: ProxyOptions,
+) {
     const list = [...routes.entries()]
         .map(([h, r]) => `  - http://${h} -> :${r.port}`)
         .join('\n');
@@ -149,39 +202,43 @@ function sendNotFound(res, hostname, routes, opts) {
     res.end(body);
 }
 
-function sendBadGateway(res, hostname, port, err) {
+function sendBadGateway(
+    res: ServerResponse,
+    hostname: string,
+    port: number,
+    err: unknown,
+) {
     if (res.headersSent) {
         res.destroy();
         return;
     }
     res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
     res.end(
-        `Bad Gateway: could not connect to "${hostname}" on port ${port} (${err?.code ?? err?.message ?? 'error'}).\n`,
+        `Bad Gateway: could not connect to "${hostname}" on port ${port} (${formatErr(err)}).\n`,
     );
 }
 
-function buildForwardedFor(req) {
+function buildForwardedFor(req: IncomingMessage): string {
     const prior = req.headers['x-forwarded-for'];
+    const priorStr = Array.isArray(prior) ? prior.join(', ') : prior;
     const remote = req.socket?.remoteAddress ?? '';
-    if (prior && remote) return `${prior}, ${remote}`;
-    return prior || remote;
+    if (priorStr && remote) return `${priorStr}, ${remote}`;
+    return priorStr && priorStr.length > 0 ? priorStr : remote;
 }
 
-function log(level, message) {
+function log(level: string, message: string) {
     const line = `[${new Date().toISOString()}] [${level}] ${message}`;
-    if (level === 'error') console.error(line);
-    else if (level === 'warn') console.warn(line);
-    else console.log(line);
+    echo(line);
 }
 
-function detectMdnsStatus(mode, lanIp) {
+function detectMdnsStatus(mode: string, lanIp: string | null) {
     if (mode !== 'local') return 'disabled';
     if (!lanIp) return 'no-lan-ip';
     const res = spawnSync('avahi-publish-address', ['--help'], {
         stdio: 'ignore',
         timeout: 1000,
     });
-    if (res.error?.code === 'ENOENT') return 'missing-avahi';
+    if (getErrorCode(res.error) === 'ENOENT') return 'missing-avahi';
     if (
         process.platform === 'linux' &&
         !fs.existsSync('/run/avahi-daemon/socket') &&
@@ -192,8 +249,11 @@ function detectMdnsStatus(mode, lanIp) {
     return 'active';
 }
 
-function formatRouteDiff(prev, next) {
-    const changes = [];
+function formatRouteDiff(
+    prev: Map<string, LiveRoute>,
+    next: Map<string, LiveRoute>,
+) {
+    const changes: string[] = [];
     for (const [hostname, entry] of next.entries()) {
         const prior = prev.get(hostname);
         if (!prior) {
@@ -214,13 +274,12 @@ function formatRouteDiff(prev, next) {
     return changes;
 }
 
-function createMdnsManager(lanIp) {
-    /** @type {Map<string, import('node:child_process').ChildProcess>} */
-    const publishers = new Map();
+function createMdnsManager(lanIp: string | null) {
+    const publishers = new Map<string, ChildProcess>();
     let missingWarned = false;
     let daemonWarned = false;
 
-    const stopOne = (hostname) => {
+    const stopOne = (hostname: string) => {
         const child = publishers.get(hostname);
         if (!child) return;
         publishers.delete(hostname);
@@ -230,7 +289,7 @@ function createMdnsManager(lanIp) {
         log('info', `mdns - ${hostname}`);
     };
 
-    const startOne = (hostname) => {
+    const startOne = (hostname: string) => {
         if (!lanIp || publishers.has(hostname)) return;
         const fqdn = hostname.endsWith('.local')
             ? hostname
@@ -238,7 +297,7 @@ function createMdnsManager(lanIp) {
         const child = spawn('avahi-publish-address', ['-R', fqdn, lanIp], {
             stdio: ['ignore', 'ignore', 'pipe'],
         });
-        child.stderr?.on('data', (chunk) => {
+        child.stderr?.on('data', (chunk: Buffer | string) => {
             const msg = chunk.toString().trim();
             log('warn', `mdns ${fqdn}: ${msg}`);
             if (!daemonWarned && /daemon not running/i.test(msg)) {
@@ -251,7 +310,7 @@ function createMdnsManager(lanIp) {
         });
         child.on('error', (err) => {
             publishers.delete(hostname);
-            if (err.code === 'ENOENT') {
+            if (getErrorCode(err) === 'ENOENT') {
                 if (!missingWarned) {
                     missingWarned = true;
                     log(
@@ -272,7 +331,7 @@ function createMdnsManager(lanIp) {
     };
 
     return {
-        sync(activeHostnames) {
+        sync(activeHostnames: Set<string>) {
             if (!lanIp || missingWarned) return;
             for (const h of publishers.keys()) {
                 if (!activeHostnames.has(h)) stopOne(h);
@@ -282,15 +341,22 @@ function createMdnsManager(lanIp) {
             }
         },
         stopAll() {
-            for (const h of [...publishers.keys()]) stopOne(h);
+            for (const h of publishers.keys()) stopOne(h);
         },
     };
 }
 
-function listenWithDualStackFallback(server, port) {
+function listenWithDualStackFallback(
+    server: Server,
+    port: number,
+): Promise<string> {
     return new Promise((resolve, reject) => {
-        const tryBind = (host, ipv6Only, canFallback) => {
-            const onError = (err) => {
+        const tryBind = (
+            host: string,
+            ipv6Only: boolean | undefined,
+            canFallback: boolean,
+        ) => {
+            const onError = (err: NodeJS.ErrnoException) => {
                 server.removeListener('listening', onListening);
                 if (
                     canFallback &&
@@ -301,7 +367,13 @@ function listenWithDualStackFallback(server, port) {
                     tryBind('0.0.0.0', undefined, false);
                     return;
                 }
-                reject(err);
+                reject(
+                    err instanceof Error
+                        ? err
+                        : new Error(
+                              typeof err === 'string' ? err : formatErr(err),
+                          ),
+                );
             };
             const onListening = () => {
                 server.removeListener('error', onError);
@@ -319,29 +391,27 @@ function listenWithDualStackFallback(server, port) {
     });
 }
 
-function readLiveRoutes(routesPath) {
-    let parsed;
+function readLiveRoutes(routesPath: string): Map<string, LiveRoute> {
+    let parsed: unknown;
     try {
         parsed = JSON.parse(fs.readFileSync(routesPath, 'utf8'));
     } catch {
         return new Map();
     }
-    const map = new Map();
+    const map = new Map<string, LiveRoute>();
     if (!parsed || typeof parsed !== 'object') return map;
-    for (const [hostname, entry] of Object.entries(parsed)) {
-        if (
-            entry &&
-            Number.isInteger(entry.port) &&
-            entry.port > 0 &&
-            (!entry.pid || isAlivePid(entry.pid))
-        ) {
-            map.set(hostname.toLowerCase(), entry);
+    for (const [hostname, rawEntry] of Object.entries(parsed)) {
+        if (isLiveRouteEntry(rawEntry)) {
+            map.set(hostname.toLowerCase(), {
+                port: rawEntry.port,
+                pid: rawEntry.pid,
+            });
         }
     }
     return map;
 }
 
-function hasLiveSession(sessionsDir) {
+function hasLiveSession(sessionsDir: string): boolean {
     let files;
     try {
         files = fs.readdirSync(sessionsDir);
@@ -350,10 +420,17 @@ function hasLiveSession(sessionsDir) {
     }
     for (const f of files) {
         try {
-            const data = JSON.parse(
+            const data: unknown = JSON.parse(
                 fs.readFileSync(path.join(sessionsDir, f), 'utf8'),
             );
-            if (isAlivePid(data?.pid)) return true;
+            if (
+                data &&
+                typeof data === 'object' &&
+                'pid' in data &&
+                isAlivePid(data.pid)
+            ) {
+                return true;
+            }
         } catch {}
     }
     return false;
@@ -361,10 +438,9 @@ function hasLiveSession(sessionsDir) {
 
 /**
  * Runs the HTTP/SSE/WebSocket reverse proxy daemon until signalled or idle.
- * Invoked via `index.js --__proxy ...`.
- * @param {string[]} argv
+ * Invoked via `index.ts --__proxy ...`.
  */
-export async function runProxy(argv) {
+export async function runProxy(argv: string[]) {
     const opts = parseArgs(argv);
     const routesPath = path.join(opts.stateDir, 'routes.json');
     const sessionsDir = path.join(opts.stateDir, 'sessions');
@@ -381,8 +457,7 @@ export async function runProxy(argv) {
     }
     mdns?.sync(new Set(routes.keys()));
 
-    /** @type {Set<import('node:http').ServerResponse>} */
-    const sseClients = new Set();
+    const sseClients = new Set<ServerResponse>();
     const buildStatusPayload = () => ({
         proxy: {
             port: opts.port,
@@ -416,7 +491,11 @@ export async function runProxy(argv) {
         }
     };
 
-    const serveStatusEndpoint = (res, reqPath, notFoundHost) => {
+    const serveStatusEndpoint = (
+        res: ServerResponse,
+        reqPath: string,
+        notFoundHost?: string,
+    ) => {
         if (reqPath === '/__status') {
             const body = JSON.stringify(buildStatusPayload());
             res.writeHead(200, {
@@ -462,7 +541,7 @@ export async function runProxy(argv) {
         return false;
     };
 
-    let reloadTimer = null;
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
     const reloadRoutes = () => {
         const next = readLiveRoutes(routesPath);
         for (const msg of formatRouteDiff(routes, next)) log('info', msg);
@@ -471,7 +550,11 @@ export async function runProxy(argv) {
         broadcastStatus();
     };
 
-    const server = http.createServer(async (req, res) => {
+    const server = http.createServer((req, res) => {
+        void handleRequest(req, res);
+    });
+
+    const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         if (
             req.method === 'GET' &&
             req.url === '/' &&
@@ -524,7 +607,10 @@ export async function runProxy(argv) {
                 );
                 return;
             }
-            if (req.method === 'GET' && serveStatusEndpoint(res, reqPath)) {
+            if (
+                req.method === 'GET' &&
+                serveStatusEndpoint(res, reqPath ?? '/')
+            ) {
                 return;
             }
             res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
@@ -548,7 +634,11 @@ export async function runProxy(argv) {
                 `404 ${req.method} ${hostname || '<no-host>'}${req.url}`,
             );
             if (acceptsHtml(req)) {
-                serveStatusEndpoint(res, reqPath, hostname || '<no-host>');
+                serveStatusEndpoint(
+                    res,
+                    reqPath ?? '/',
+                    hostname || '<no-host>',
+                );
                 return;
             }
             sendNotFound(res, hostname, routes, opts);
@@ -562,7 +652,7 @@ export async function runProxy(argv) {
         } catch (err) {
             log(
                 'error',
-                `502 ${req.method} ${hostname}${req.url} -> :${route.port} (${err?.code ?? err?.message ?? 'error'})`,
+                `502 ${req.method} ${hostname}${req.url} -> :${route.port} (${formatErr(err)})`,
             );
             sendBadGateway(res, hostname, route.port, err);
             req.resume();
@@ -608,7 +698,7 @@ export async function runProxy(argv) {
         upstreamReq.on('error', (err) => {
             log(
                 'error',
-                `502 ${req.method} ${hostname}${req.url} -> :${route.port} (${err?.code ?? err?.message ?? 'error'})`,
+                `502 ${req.method} ${hostname}${req.url} -> :${route.port} (${formatErr(err)})`,
             );
             sendBadGateway(res, hostname, route.port, err);
         });
@@ -619,21 +709,29 @@ export async function runProxy(argv) {
 
         req.pipe(upstreamReq);
         req.resume();
-    });
+    };
 
     // Long-lived SSE streams and slow Next.js dev compiles must not hit Node's 5m default.
     server.requestTimeout = 0;
     server.headersTimeout = 60_000;
 
     server.on('clientError', (err, socket) => {
-        if (err.code === 'ECONNRESET' || !socket.writable) {
+        if (getErrorCode(err) === 'ECONNRESET' || !socket.writable) {
             socket.destroy();
             return;
         }
         socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
     });
 
-    server.on('upgrade', async (req, socket, head) => {
+    server.on('upgrade', (req, socket, head) => {
+        void handleUpgrade(req, socket, head);
+    });
+
+    const handleUpgrade = async (
+        req: IncomingMessage,
+        socket: Duplex,
+        head: Buffer,
+    ) => {
         const hostname = normalizeHost(req.headers.host);
         const route = routes.get(hostname);
         if (!route) {
@@ -643,7 +741,7 @@ export async function runProxy(argv) {
         }
 
         socket.pause();
-        const ignoreEarlyError = () => {};
+        const ignoreEarlyError = () => undefined;
         socket.on('error', ignoreEarlyError);
 
         let upstream;
@@ -652,7 +750,7 @@ export async function runProxy(argv) {
         } catch (err) {
             log(
                 'error',
-                `502 WS ${hostname}${req.url} -> :${route.port} (${err?.code ?? err?.message ?? 'error'})`,
+                `502 WS ${hostname}${req.url} -> :${route.port} (${formatErr(err)})`,
             );
             if (socket.writable) socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
             else socket.destroy();
@@ -681,6 +779,7 @@ export async function runProxy(argv) {
         const xff = buildForwardedFor(req);
         for (let i = 0; i < req.rawHeaders.length; i += 2) {
             const key = req.rawHeaders[i];
+            if (!key) continue;
             const lower = key.toLowerCase();
             if (
                 lower === 'x-forwarded-host' ||
@@ -689,7 +788,7 @@ export async function runProxy(argv) {
             ) {
                 continue;
             }
-            rawReq += `${key}: ${req.rawHeaders[i + 1]}\r\n`;
+            rawReq += `${key}: ${req.rawHeaders[i + 1] ?? ''}\r\n`;
         }
         rawReq += `x-forwarded-host: ${req.headers.host ?? hostname}\r\n`;
         rawReq += 'x-forwarded-proto: http\r\n';
@@ -701,21 +800,26 @@ export async function runProxy(argv) {
         upstream.pipe(socket);
         socket.pipe(upstream);
         socket.resume();
-    });
+    };
 
     let bindHost;
     try {
         bindHost = await listenWithDualStackFallback(server, opts.port);
     } catch (err) {
-        if (err.code === 'EACCES') {
-            console.error(`Permission denied binding port ${opts.port}.`);
+        const code = getErrorCode(err);
+        if (code === 'EACCES') {
+            echo(chalk.red(`Permission denied binding port ${opts.port}.`));
             process.exit(EXIT_EACCES);
         }
-        if (err.code === 'EADDRINUSE') {
-            console.error(`Port ${opts.port} is already in use.`);
+        if (code === 'EADDRINUSE') {
+            echo(chalk.red(`Port ${opts.port} is already in use.`));
             process.exit(EXIT_EADDRINUSE);
         }
-        console.error(`Proxy failed to bind port ${opts.port}: ${err.message}`);
+        echo(
+            chalk.red(
+                `Proxy failed to bind port ${opts.port}: ${formatError(err)}`,
+            ),
+        );
         process.exit(1);
     }
 
@@ -724,9 +828,10 @@ export async function runProxy(argv) {
         fixOwnership(pidPath);
     } catch {}
 
+    const lanSuffix = opts.lanIp ? `, lan=${opts.lanIp}` : '';
     log(
         'info',
-        `listening on ${bindHost}:${opts.port} (pid=${process.pid}, mode=${opts.mode}, tld=${opts.tld}${opts.lanIp ? `, lan=${opts.lanIp}` : ''}, mdns=${mdnsStatus}, privileged=${process.getuid?.() === 0}, state=${opts.stateDir})`,
+        `listening on ${bindHost}:${opts.port} (pid=${process.pid}, mode=${opts.mode}, tld=${opts.tld}${lanSuffix}, mdns=${mdnsStatus}, privileged=${process.getuid?.() === 0}, state=${opts.stateDir})`,
     );
     if (mdnsStatus === 'missing-avahi') {
         log(
@@ -740,7 +845,7 @@ export async function runProxy(argv) {
         );
     }
 
-    let watcher = null;
+    let watcher: ReturnType<typeof fs.watch> | null = null;
     try {
         watcher = fs.watch(opts.stateDir, (_event, filename) => {
             if (filename && filename !== 'routes.json') return;
@@ -748,7 +853,7 @@ export async function runProxy(argv) {
             reloadTimer = setTimeout(reloadRoutes, RELOAD_DEBOUNCE_MS);
         });
     } catch (err) {
-        log('warn', `fs.watch unavailable: ${err.message}`);
+        log('warn', `fs.watch unavailable: ${formatError(err)}`);
     }
 
     // Keep open status UI streams refreshed if PIDs exit without removing files.
@@ -766,8 +871,8 @@ export async function runProxy(argv) {
     statusHeartbeat.unref?.();
 
     let shuttingDown = false;
-    let idleTimer = null;
-    const shutdown = (reason) => {
+    let idleTimer: ReturnType<typeof setInterval> | null = null;
+    const shutdown = (reason: string) => {
         if (shuttingDown) return;
         shuttingDown = true;
         log('info', `shutting down (${reason})`);

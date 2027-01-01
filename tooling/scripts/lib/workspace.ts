@@ -18,10 +18,8 @@ const GLOB_CHARS_RE = /[*?[{(!]/;
 /**
  * Normalizes a single `packages:` entry from `pnpm-workspace.yaml` to a POSIX
  * glob without leading `./` or trailing `/`.
- * @param {string} raw
- * @returns {string}
  */
-function normalizePattern(raw) {
+function normalizePattern(raw: string): string {
     let value = raw.trim();
     const quote = value[0];
     if (quote === "'" || quote === '"') {
@@ -37,16 +35,11 @@ function normalizePattern(raw) {
     return negated ? `!${body}` : body;
 }
 
-/**
- * Extracts the top-level `packages:` list from `pnpm-workspace.yaml`.
- * @param {string} yamlText
- * @returns {string[]}
- */
-function parseWorkspacePatterns(yamlText) {
+/** Extracts the top-level `packages:` list from `pnpm-workspace.yaml`. */
+function parseWorkspacePatterns(yamlText: string): string[] {
     const lines = yamlText.split(/\r?\n/);
     let inPackages = false;
-    /** @type {string[]} */
-    const patterns = [];
+    const patterns: string[] = [];
 
     for (const line of lines) {
         const trimmed = line.trim();
@@ -60,8 +53,8 @@ function parseWorkspacePatterns(yamlText) {
         // Top-level key ends the `packages:` block.
         if (!/^\s/.test(line) && !trimmed.startsWith('-')) break;
 
-        const match = line.match(/^\s*-\s+(.*)$/);
-        if (match && match[1] !== undefined) {
+        const match = /^\s*-\s+(.*)$/.exec(line);
+        if (match?.[1] !== undefined) {
             const pattern = normalizePattern(match[1]);
             if (pattern && pattern !== '!') patterns.push(pattern);
         }
@@ -69,16 +62,18 @@ function parseWorkspacePatterns(yamlText) {
     return patterns;
 }
 
-/**
- * Reads a directory's `package.json` `name` field, or null if absent/invalid.
- * @param {string} dir
- * @returns {string | null}
- */
-function readPackageName(dir) {
+/** Reads a directory's `package.json` `name` field, or null if absent/invalid. */
+function readPackageName(dir: string): string | null {
     try {
         const raw = fs.readFileSync(path.join(dir, 'package.json'), 'utf8');
-        const pkg = JSON.parse(raw);
-        return typeof pkg?.name === 'string' && pkg.name ? pkg.name : null;
+        const pkg: unknown = JSON.parse(raw);
+        return pkg &&
+            typeof pkg === 'object' &&
+            'name' in pkg &&
+            typeof pkg.name === 'string' &&
+            pkg.name
+            ? pkg.name
+            : null;
     } catch {
         return null;
     }
@@ -87,11 +82,8 @@ function readPackageName(dir) {
 /**
  * Lists candidate relative POSIX directories matching a single positive glob
  * pattern without spawning `pnpm` or scanning unrelated subtrees.
- * @param {string} repoRoot
- * @param {string} pattern
- * @returns {string[]}
  */
-function collectDirsForPattern(repoRoot, pattern) {
+function collectDirsForPattern(repoRoot: string, pattern: string): string[] {
     const segments = pattern.split('/');
     const hasGlobstar = segments.includes('**');
     const firstGlobIdx = segments.findIndex((seg) => GLOB_CHARS_RE.test(seg));
@@ -105,16 +97,10 @@ function collectDirsForPattern(repoRoot, pattern) {
     const startDir = path.join(repoRoot, ...baseSegments);
     if (!fs.existsSync(startDir)) return [];
 
-    /** @type {string[]} */
-    const out = [];
+    const out: string[] = [];
     const maxDepth = hasGlobstar ? Infinity : segments.length;
 
-    /**
-     * @param {string} absDir
-     * @param {string} relDir
-     * @param {number} depth
-     */
-    const walk = (absDir, relDir, depth) => {
+    const walk = (absDir: string, relDir: string, depth: number) => {
         if (depth > maxDepth) return;
         let entries;
         try {
@@ -146,12 +132,11 @@ function collectDirsForPattern(repoRoot, pattern) {
 /**
  * Discovers every package defined by `pnpm-workspace.yaml` — including the
  * workspace root project itself — directly from the filesystem (no `pnpm` spawn).
- *
- * @param {string} repoRoot
- * @returns {Promise<Map<string, string>>} package name -> posix path
- *   relative to repoRoot ('.' for the root package)
+ * Returns package name -> posix path relative to repoRoot ('.' for root).
  */
-export async function resolveWorkspacePackages(repoRoot) {
+export async function resolveWorkspacePackages(
+    repoRoot: string,
+): Promise<Map<string, string>> {
     const absRoot = path.resolve(repoRoot);
     const yamlPath = path.join(absRoot, 'pnpm-workspace.yaml');
     const yamlText = fs.readFileSync(yamlPath, 'utf8');
@@ -161,14 +146,12 @@ export async function resolveWorkspacePackages(repoRoot) {
         .filter((p) => p.startsWith('!'))
         .map((p) => p.slice(1));
 
-    /** @type {Map<string, string>} */
-    const packages = new Map();
+    const packages = new Map<string, string>();
 
     const rootName = readPackageName(absRoot);
     if (rootName) packages.set(rootName, '.');
 
-    /** @type {Set<string>} */
-    const candidates = new Set();
+    const candidates = new Set<string>();
     for (const pattern of positives) {
         if (pattern === '.') continue;
         for (const rel of collectDirsForPattern(absRoot, pattern)) {
@@ -189,21 +172,19 @@ export async function resolveWorkspacePackages(repoRoot) {
 
 /**
  * Returns every workspace package whose directory sits at or under
- * `subDir` (e.g. "apps"), keyed by name.
- *
- * @param {string} repoRoot
- * @param {string} subDir - path relative to repoRoot (or absolute)
- * @returns {Promise<Map<string, string>>} package name -> posix path relative to repoRoot
+ * `subDir` (e.g. "apps"), keyed by name -> posix path relative to repoRoot.
  */
-export async function resolvePackagesUnder(repoRoot, subDir) {
+export async function resolvePackagesUnder(
+    repoRoot: string,
+    subDir: string,
+): Promise<Map<string, string>> {
     const packages = await resolveWorkspacePackages(repoRoot);
     const prefix = path
         .relative(repoRoot, path.resolve(repoRoot, subDir))
         .split(path.sep)
         .join('/');
 
-    /** @type {Map<string, string>} */
-    const matches = new Map();
+    const matches = new Map<string, string>();
     for (const [name, dir] of packages) {
         if (dir === prefix || dir.startsWith(`${prefix}/`)) {
             matches.set(name, dir);
@@ -215,11 +196,8 @@ export async function resolvePackagesUnder(repoRoot, subDir) {
 /**
  * Resolves the workspace root directory by walking upward for
  * `pnpm-workspace.yaml` (no `pnpm` spawn).
- *
- * @param {string} [cwd] - any directory inside the workspace
- * @returns {Promise<string>}
  */
-export async function getWorkspaceRoot(cwd = process.cwd()) {
+export async function getWorkspaceRoot(cwd = process.cwd()): Promise<string> {
     let dir = path.resolve(cwd);
     while (true) {
         if (fs.existsSync(path.join(dir, 'pnpm-workspace.yaml'))) return dir;

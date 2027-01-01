@@ -2,13 +2,32 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { chalk, echo, fs, YAML } from 'zx';
 
-import { dokploy as dp } from '../../lib/dokploy/index.js';
-import { parseEnv, stringifyEnv } from './utils.js';
+import type {
+    DokployApplication,
+    DokployEnvironment,
+    TraefikConfig,
+} from '../../lib/dokploy/responses.ts';
 
-export async function deploy({ appId, image, envFile, staging = false }) {
+import { dokploy as dp } from '../../lib/dokploy/index.ts';
+import { readTraefikConfigString } from '../../lib/dokploy/responses.ts';
+import { parseEnv, stringifyEnv } from './utils.ts';
+
+export async function deploy({
+    appId,
+    image,
+    envFile,
+    staging = false,
+}: {
+    appId: string;
+    image: string;
+    envFile: string;
+    staging?: boolean;
+}) {
     // 1. Resolve app's environment directly from the app record
     echo('Fetching app...');
-    const app = await dp.application.One({ query: { applicationId: appId } });
+    const app = (await dp.application.One({
+        query: { applicationId: appId },
+    })) as DokployApplication;
     const envId = app.environmentId;
     if (!envId) {
         echo(chalk.red(`App ${appId} has no environmentId`));
@@ -26,9 +45,9 @@ export async function deploy({ appId, image, envFile, staging = false }) {
 
     // 3. Merge into the environment-level vars (not project-level), so
     //    staging and production never collide.
-    const environment = await dp.environment.One({
+    const environment = (await dp.environment.One({
         query: { environmentId: envId },
-    });
+    })) as DokployEnvironment;
     const envObj = { ...parseEnv(environment.env ?? ''), ...buildEnv };
 
     echo(`Pushing consolidated variables to environment ${envId}...`);
@@ -74,8 +93,10 @@ export async function deploy({ appId, image, envFile, staging = false }) {
     }
 }
 
-async function applyCredentials({ appId }) {
-    const app = await dp.application.One({ query: { applicationId: appId } });
+async function applyCredentials({ appId }: { appId: string }) {
+    const app = (await dp.application.One({
+        query: { applicationId: appId },
+    })) as DokployApplication;
 
     const username = randomBytes(4).toString('hex');
     const password = randomBytes(16).toString('hex');
@@ -86,12 +107,11 @@ async function applyCredentials({ appId }) {
     const data = await dp.application.ReadTraefikConfig({
         query: { applicationId: appId },
     });
-    const currentConfigStr =
-        typeof data === 'string' ? data : (data?.traefikConfig ?? '');
-    let config;
+    const currentConfigStr = readTraefikConfigString(data);
+    let config: TraefikConfig;
     try {
-        config = YAML.parse(currentConfigStr) || {};
-    } catch (e) {
+        config = (YAML.parse(currentConfigStr) as TraefikConfig | null) ?? {};
+    } catch {
         config = {};
     }
 
@@ -114,6 +134,7 @@ async function applyCredentials({ appId }) {
     );
     for (const key of routerKeys) {
         const router = config.http.routers[key];
+        if (!router) continue;
         router.middlewares ??= [];
         if (!router.middlewares.includes(authMiddlewareName)) {
             router.middlewares.push(authMiddlewareName);
