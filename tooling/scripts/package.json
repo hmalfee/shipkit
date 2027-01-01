@@ -14,7 +14,7 @@
     "scripts": {
         "generate:dokploy": "openapi-typescript https://raw.githubusercontent.com/Dokploy/sdk/main/openapi.json -o ./lib/dokploy/schema.d.ts",
         "postinstall": "chmod +x ./bin/*.ts ./bin/*/index.ts",
-        "pretypecheck": "pnpm generate:dokploy",
+        "pretypecheck": "test -f ./lib/dokploy/schema.d.ts || pnpm generate:dokploy",
         "typecheck": "tsc"
     },
     "dependencies": {

@@ -1,0 +1,10 @@
+{
+    "$schema": "https://turbo.build/schema.json",
+    "extends": ["//"],
+    "tasks": {
+        "typecheck": {
+            "dependsOn": ["^typecheck"],
+            "outputs": [".cache/tsbuildinfo.json", "lib/dokploy/schema.d.ts"]
+        }
+    }
+}
