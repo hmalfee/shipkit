@@ -149,16 +149,9 @@ const config: OxlintConfig = {
             },
         },
         {
-            files: ['**/src/env.ts'],
+            files: ['**/src/env.ts', '**/scripts/**'],
             rules: {
                 'eslint-js/no-restricted-syntax': 'off',
-            },
-        },
-        {
-            files: ['scripts/**', '**/scripts/**'],
-            rules: {
-                'eslint-js/no-restricted-syntax': 'off',
-                'no-console': 'off',
             },
         },
     ],

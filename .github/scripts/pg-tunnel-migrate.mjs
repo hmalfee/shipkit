@@ -1,5 +1,6 @@
-import { spawn } from 'child_process';
-import { createServer } from 'net';
+/* oxlint-disable no-console -- standalone Node CI script */
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
 
 function createTunnel(remoteHost, remotePort, localPort) {
     return new Promise((resolve) => {
