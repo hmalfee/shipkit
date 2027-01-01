@@ -2,6 +2,5 @@
     "extends": "@shipkit/ts-config/base",
     "compilerOptions": {
         "jsx": "react-jsx"
-    },
-    "include": ["src", "scripts"]
+    }
 }

@@ -1,7 +1,6 @@
 {
     "$schema": "https://json.schemastore.org/tsconfig",
     "compilerOptions": {
-        "esModuleInterop": true,
         "skipLibCheck": true,
         "target": "ES2022",
         "lib": ["ES2022", "DOM"],
@@ -24,6 +23,10 @@
         "verbatimModuleSyntax": true,
         "noImplicitOverride": true
     },
-    "include": ["${configDir}/src", "${configDir}/*.config.ts"],
+    "include": [
+        "${configDir}/src",
+        "${configDir}/scripts",
+        "${configDir}/*.config.ts"
+    ],
     "exclude": ["${configDir}/node_modules"]
 }
